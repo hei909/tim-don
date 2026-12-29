@@ -1,0 +1,2 @@
+﻿Font TimDon Viet là bản đổi tên của Be Vietnam Pro (giấy phép SIL Open Font License, xem OFL.txt).
+Bốn file 400, 500, 600, 700 là bốn độ đậm.

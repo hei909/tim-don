@@ -1,0 +1,7 @@
+*.exe binary
+*.gz binary
+*.ttf binary
+*.png binary
+*.ico binary
+*.bat text eol=crlf
+phien-ban.txt -text
