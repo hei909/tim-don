@@ -55,6 +55,11 @@ namespace TimDon
         [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int Size; public RECT All, Work; public int Flags; }
         [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, int flags);
         [DllImport("user32.dll")] static extern bool GetMonitorInfoW(IntPtr m, ref MONITORINFO i);
+        // Khung kéo chuẩn của Windows (WS_THICKFRAME): thiếu nó thì Windows không cho kéo mép đổi cỡ.
+        [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr h, int i); [DllImport("user32.dll")] static extern int SetWindowLongW(IntPtr h, int i, int v); [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
+        public const int THICK = 0x40000;
+        public static void Sizable(IntPtr h) { SetWindowLongW(h, -16, GetWindowLongW(h, -16) | THICK); SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x37); }      // 0x37: chỉ tính lại khung, không đổi chỗ, cỡ, thứ tự
+
         public static void FitScreen(IntPtr h, IntPtr minMax)
         {
             MONITORINFO i = new MONITORINFO(); i.Size = Marshal.SizeOf(typeof(MONITORINFO)); if (!GetMonitorInfoW(MonitorFromWindow(h, 2), ref i)) return;

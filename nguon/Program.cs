@@ -9,8 +9,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Tìm Đơn - In Thành Đạt")]
 [assembly: AssemblyProduct("Tìm Đơn")]
 [assembly: AssemblyCompany("In Thành Đạt")]
-[assembly: AssemblyVersion("2.4.0.0")]
-[assembly: AssemblyFileVersion("2.4.0.0")]
+[assembly: AssemblyVersion("2.5.0.0")]
+[assembly: AssemblyFileVersion("2.5.0.0")]
 
 namespace TimDon
 {
