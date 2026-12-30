@@ -123,6 +123,12 @@ namespace TimDon
         }
         public static void Fill(Graphics g, Rectangle r, float rad, Color c) { using (GraphicsPath p = Round(new RectangleF(r.X - 0.5f, r.Y - 0.5f, r.Width, r.Height), rad * K)) using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, p); }
         public static void Stroke(Graphics g, Rectangle r, float rad, Color c, float w) { using (GraphicsPath p = Round(new RectangleF(r.X, r.Y, r.Width - 1, r.Height - 1), rad * K)) using (Pen n = new Pen(c, w)) g.DrawPath(n, p); }
+        // Khối nổi: bóng mềm phía dưới, viền sáng phía trên.
+        public static void Raised(Graphics g, Rectangle r, float rad, Color c)
+        {
+            int a = Dark ? 34 : 13; for (int i = 4; i > 0; i--) { Rectangle q = r; q.Inflate(i - 1, i - 2); q.Offset(0, 1 + i / 2); Fill(g, q, rad + i, Color.FromArgb(a, 0, 0, 0)); }
+            Fill(g, r, rad, c); Stroke(g, r, rad, Dark ? Color.FromArgb(72, 83, 95) : Color.FromArgb(200, 208, 216), 1); int m = S(rad) + 1; using (Pen p = new Pen(Color.FromArgb(Dark ? 40 : 220, 255, 255, 255))) g.DrawLine(p, r.X + m, r.Y + 1, r.Right - m, r.Y + 1);
+        }
         public static void Hq(Graphics g) { g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; }
 
         public static void Box(Graphics g, Rectangle r, Color c) { SmoothingMode m = g.SmoothingMode; PixelOffsetMode p = g.PixelOffsetMode; g.SmoothingMode = SmoothingMode.None; g.PixelOffsetMode = PixelOffsetMode.Default; using (SolidBrush b = new SolidBrush(c)) g.FillRectangle(b, r); g.SmoothingMode = m; g.PixelOffsetMode = p; }

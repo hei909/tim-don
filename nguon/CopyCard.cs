@@ -88,7 +88,7 @@ namespace TimDon
             live.Remove(j); if (line.Count > 0) { CopyJob q = line[0]; line.RemoveAt(0); Begin(q); } Dirty(Part.Copy);
             if (j.Same != null)      // trùng tên: hỏi rồi chạy lại
             {
-                if (!Visible || WindowState == FormWindowState.Minimized) Summon(); else Native.BringToFront(Handle);      // đang chờ trả lời thì phải thấy được câu hỏi
+                if (!Visible || WindowState == FormWindowState.Minimized) Back(); else Native.BringToFront(Handle);      // đang chờ trả lời thì phải thấy được câu hỏi
                 Clash r = AskForm.Clash(this, "\"" + Txt.Compose(j.Same[0]) + "\"" + (j.Same.Count > 1 ? " và " + (j.Same.Count - 1) + " mục nữa" : ""), j.DestName, j.Upload); if (r == Clash.None) return;
                 Begin(new CopyJob { DestDir = j.DestDir, DestName = j.DestName, Upload = j.Upload, OpenAfter = j.OpenAfter, Items = j.Items, Title = j.Title, Rule = r }); return;
             }
@@ -104,7 +104,7 @@ namespace TimDon
                 After(j.DestDir); open = Same(cwd, j.DestDir) ? null : (Action)delegate { OpenPath(j.DestDir, true, false); };
             }
             Toast(msg, open == null ? null : "Mở", open, bad);
-            if (!Visible) { if (Balloon != null) Balloon(bad ? "Copy chưa xong" : j.Upload ? "Đã thêm vào " + j.DestName : "Copy xong " + j.Title, msg); } else if (!bad && j.OpenAfter && open != null && live.Count == 0) open();
+            if (!Visible) { if (Balloon != null) Balloon(bad ? "Copy chưa xong" : j.Upload ? "Đã thêm vào " + j.DestName : "Copy xong " + j.Title, msg); } else if (!bad && j.OpenAfter && open != null && live.Count == 0) open(); Retire();
         }
 
         void CopyClip()

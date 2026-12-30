@@ -9,14 +9,23 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Tìm Đơn - In Thành Đạt")]
 [assembly: AssemblyProduct("Tìm Đơn")]
 [assembly: AssemblyCompany("In Thành Đạt")]
-[assembly: AssemblyVersion("2.6.0.0")]
-[assembly: AssemblyFileVersion("2.6.0.0")]
+[assembly: AssemblyVersion("2.7.0.0")]
+[assembly: AssemblyFileVersion("2.7.0.0")]
 
 namespace TimDon
 {
+    // Cửa sổ ẩn của phần chạy ngầm: nhận lời gọi khi bấm biểu tượng Tìm Đơn lần nữa, và đưa việc từ luồng khác về luồng chính.
+    class Hub : Form
+    {
+        public static int ShowMessage; readonly Action open; public Hub(Action open) { this.open = open; Text = "TimDon"; FormBorderStyle = FormBorderStyle.None; }
+        public void Do(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch (InvalidOperationException) { } }
+        protected override void WndProc(ref Message m) { if (ShowMessage != 0 && m.Msg == ShowMessage) { Do(open); return; } base.WndProc(ref m); }
+        protected override void SetVisibleCore(bool v) { base.SetVisibleCore(false); }
+    }
+
     static class Program
     {
-        static SearchForm form; static Indexer index; static HotKey hotkey; static SettingsForm settings; static NotifyIcon tray; static ToolStripMenuItem openItem; static Updater news;
+        static Hub hub; static Indexer index; static HotKey hotkey; static SettingsForm settings; static NotifyIcon tray; static ToolStripMenuItem openItem; static Updater news;
 
         [STAThread]
         static void Main(string[] args)
@@ -24,7 +33,7 @@ namespace TimDon
             if (Array.IndexOf(args, "/kiemtra") >= 0) { Environment.Exit(SelfTest()); return; }
             if (Setup.Handle(args)) return;          // đang mở file cài đặt, hoặc đang gỡ
             ThreadPool.SetMinThreads(24, 24);        // việc chờ mạng nhiều, đừng để xếp hàng
-            SearchForm.ShowMessage = Native.RegisterWindowMessage("TimDonThanhDat.Show");
+            Hub.ShowMessage = Native.RegisterWindowMessage("TimDonThanhDat.Show");
             bool first;
             using (Mutex mx = new Mutex(true, "Local\\TimDonThanhDat", out first))
             {
@@ -34,7 +43,7 @@ namespace TimDon
                     // Đang chạy rồi thì chỉ gọi cửa sổ lên. Bản do Windows tự chạy thì im lặng thoát, đừng bật cửa sổ.
                     if (Array.IndexOf(args, "/an") >= 0) return;
                     Native.AllowSetForegroundWindow(-1);
-                    Native.PostMessage(new IntPtr(0xFFFF), SearchForm.ShowMessage, IntPtr.Zero, IntPtr.Zero);
+                    Native.PostMessage(new IntPtr(0xFFFF), Hub.ShowMessage, IntPtr.Zero, IntPtr.Zero);
                     return;
                 }
                 if (Array.IndexOf(args, "/lich") >= 0 && !AutoStart.On) return;      // đã tắt tự chạy trong Settings của Windows
@@ -47,25 +56,24 @@ namespace TimDon
 
                 Config.Load(); AutoStart.Begin(args); Ui.Zoom(Config.Zoom); Ui.LoadFonts(); Ui.Theme(Config.Dark);
                 index = new Indexer(); index.Load();
-                form = new SearchForm(index);
-                IntPtr force = form.Handle;                 // tạo sẵn cửa sổ để bấm phím là hiện ngay
+                hub = new Hub(delegate { NewWindow(null); }); IntPtr force = hub.Handle;      // chạy ngầm, không hiện gì: chờ phím tắt rồi mở cửa sổ
+                SearchForm.WantNew += delegate { NewWindow(null); }; SearchForm.WantPath += NewWindow;
                 new Thread(SearchForm.OldBins) { IsBackground = true }.Start();
-                form.OpenSettings += ShowSettings; form.NeedLogin += AskLogin;
-                news = new Updater(); form.News = news; news.Changed += delegate { form.NewsChanged(); }; news.Say += form.Tell; news.CanRestart = delegate { return !form.Copying; };
-                news.Quit = delegate { form.BeginInvoke(new Action(delegate { form.ExitNow(); Application.Exit(); })); };
+                news = new Updater(); news.Changed += delegate { hub.Do(delegate { foreach (SearchForm f in SearchForm.All.ToArray()) f.NewsChanged(); }); }; news.Say += Say; news.CanRestart = delegate { return !SearchForm.AnyBusy; };
+                news.Quit = delegate { hub.Do(Quit); };
 
                 ContextMenuStrip menu = MenuLook.New();
-                openItem = MenuLook.Add(menu, "Tìm đơn (Win + Ctrl + Alt + Shift + F10)", false, delegate { form.Summon(); });
+                openItem = MenuLook.Add(menu, "Tìm đơn (Win + Ctrl + Alt + Shift + F10)", false, delegate { NewWindow(null); });
                 MenuLook.Add(menu, "Cài đặt", false, ShowSettings);
                 MenuLook.Add(menu, "Quét lại toàn bộ server", false, delegate { index.Refresh(true); });
                 menu.Items.Add(new ToolStripSeparator());
-                MenuLook.Add(menu, "Thoát", false, delegate { form.ExitNow(); Application.Exit(); });
+                MenuLook.Add(menu, "Thoát hẳn (phím tắt cũng ngừng)", false, Quit);
                 tray = new NotifyIcon();
-                tray.Icon = form.Icon; tray.ContextMenuStrip = menu; tray.Visible = true;
-                form.Balloon += delegate(string a, string b) { tray.ShowBalloonTip(5000, a, b, ToolTipIcon.Info); }; tray.BalloonTipClicked += delegate { form.Summon(); };
-                tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) form.Summon(); };
+                try { tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { tray.Icon = SystemIcons.Application; } tray.ContextMenuStrip = menu; tray.Visible = true;
+                tray.BalloonTipClicked += delegate { SearchForm f = SearchForm.Top1; if (f != null) Native.BringToFront(f.Handle); else NewWindow(null); };
+                tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) NewWindow(null); };
 
-                hotkey = new HotKey(delegate { try { form.BeginInvoke(new Action(form.Toggle)); } catch (InvalidOperationException) { } });
+                hotkey = new HotKey(delegate { hub.Do(delegate { NewWindow(null); }); });
                 UseKeys();
 
                 System.Windows.Forms.Timer every = new System.Windows.Forms.Timer();
@@ -77,14 +85,15 @@ namespace TimDon
                     if (index.Running || index.Knocking) return; int ok; if (!index.Lost(out ok)) { if (ok > 0) AutoStart.Joined(ok); tries = 0; net.Interval = 20000; return; }
                     tries++; net.Interval = tries < 60 ? 3000 : tries < 100 ? 15000 : 60000; index.Knock();
                 };
-                net.Start(); System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += delegate { try { form.BeginInvoke(new Action(delegate { tries = 0; net.Interval = 1500; })); } catch (InvalidOperationException) { } };
+                net.Start(); System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += delegate { hub.Do(delegate { tries = 0; net.Interval = 1500; }); };
                 bool quiet = Array.IndexOf(args, "/an") >= 0;
-                if (quiet) index.Refresh(false); else form.Summon();
+                if (quiet) index.Refresh(false); else NewWindow(null);
+                System.Windows.Forms.Timer bin = new System.Windows.Forms.Timer(); bin.Interval = 1000; bin.Tick += delegate { SearchForm.CheckBins(); }; bin.Start();      // cửa sổ đã đóng thì file chờ xóa vẫn được xóa nốt
                 System.Windows.Forms.Timer look = new System.Windows.Forms.Timer(); look.Interval = 20000; look.Tick += delegate { look.Interval = 3 * 3600 * 1000; news.Check(false); }; look.Start();
-                System.Windows.Forms.Timer self = new System.Windows.Forms.Timer(); self.Interval = 60000; self.Tick += delegate { if (Config.SelfUpdate && form.Idle && settings == null) news.Quietly(); }; self.Start();
+                System.Windows.Forms.Timer self = new System.Windows.Forms.Timer(); self.Interval = 60000; self.Tick += delegate { if (Config.SelfUpdate && SearchForm.Idle && settings == null) news.Quietly(); }; self.Start();
                 Setup.Refresh(); SearchForm.NoShadows();
-                if (Array.IndexOf(args, "/moi") >= 0 && !quiet) form.Tell("Đã nâng cấp lên bản " + Updater.Show(Updater.Mine) + ".", false);
-                if (Config.Roots.Count == 0) form.BeginInvoke(new Action(ShowSettings));
+                if (Array.IndexOf(args, "/moi") >= 0 && !quiet) Say("Đã nâng cấp lên bản " + Updater.Show(Updater.Mine) + ".", false);
+                if (Config.Roots.Count == 0) hub.Do(ShowSettings);
                 Application.Run();
                 tray.Visible = false; tray.Dispose();
                 GC.KeepAlive(hotkey);
@@ -102,6 +111,17 @@ namespace TimDon
             catch (Exception ex) { Log.Write("test", ex); return 1; }
         }
 
+        // Mỗi lần gọi là một cửa sổ mới, như Explorer. path: mở thẳng folder này.
+        static void NewWindow(string path)
+        {
+            SearchForm beside = SearchForm.Top1, f = new SearchForm(index); f.News = news; f.OpenSettings += ShowSettings; f.NeedLogin += AskLogin; f.Balloon += delegate(string a, string b) { tray.ShowBalloonTip(5000, a, b, ToolTipIcon.Info); };
+            f.Open(beside, path);
+        }
+        // Báo ở cửa sổ đang dùng, không có cửa sổ nào thì báo cạnh đồng hồ.
+        static void Say(string t, bool bad) { hub.Do(delegate { SearchForm f = SearchForm.Top1; if (f != null) f.Tell(t, bad); else tray.ShowBalloonTip(5000, "Tìm Đơn", t, bad ? ToolTipIcon.Warning : ToolTipIcon.Info); }); }
+        static void Quit() { SearchForm.ExitAll(); Application.Exit(); }
+        static void LoginAgain() { lock (index.Servers) index.Servers.Clear(); index.Refresh(false); foreach (SearchForm f in SearchForm.All.ToArray()) f.Invalidate(); }
+
         static void UseKeys()
         {
             hotkey.Apply(Config.Keys); string t = Config.KeyText(" hoặc ");
@@ -113,8 +133,8 @@ namespace TimDon
             if (settings != null) { settings.Activate(); return; }
             using (settings = new SettingsForm(index, news))
             {
-                settings.ShowDialog(form.Visible ? form : null);
-                if (settings.Changed) { UseKeys(); form.SetZoom(Config.Zoom); form.LoginAgain(); }
+                SearchForm own = SearchForm.Top1; settings.StartPosition = own == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent; settings.ShowDialog(own);
+                if (settings.Changed) { UseKeys(); Ui.Zoom(Config.Zoom); Ui.Theme(Config.Dark); SearchForm.Restyle(); LoginAgain(); }
             }
             settings = null;
         }
@@ -127,8 +147,9 @@ namespace TimDon
             {
                 using (LoginForm f = new LoginForm(server))
                 {
-                    if (f.ShowDialog(form.Visible ? form : null) == DialogResult.OK) { form.LoginAgain(); if (f.Said.Length > 0) form.Tell(f.Said, false); }
-                    else if (!Native.IsLoginError(form.ErrorOf(server))) { Config.AskSave = false; Config.TrySave(); form.Invalidate(); }      // không muốn lưu thì thôi nhắc
+                    SearchForm own = SearchForm.Top1; f.StartPosition = own == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
+                    if (f.ShowDialog(own) == DialogResult.OK) { LoginAgain(); if (f.Said.Length > 0) Say(f.Said, false); return; }
+                    ServerState s; int e; lock (index.Servers) e = index.Servers.TryGetValue(Config.ServerOf(server), out s) ? s.Error : 0; if (!Native.IsLoginError(e)) { Config.AskSave = false; Config.TrySave(); foreach (SearchForm w in SearchForm.All.ToArray()) w.Invalidate(); }      // không muốn lưu thì thôi nhắc
                 }
             }
             finally { asking = false; }

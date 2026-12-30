@@ -13,7 +13,7 @@ App Windows của In Thành Đạt: bấm **Win + T**, gõ mã đơn, thấy nga
 - Xem nhanh PDF, AI, PSD, ảnh, Word, Excel.
 - Chi tiết file: dung lượng, khổ thành phẩm, khổ trang, số trang, pixel, dpi, hệ màu. Folder thì hiện bên trong có gì.
 - Copy ra Desktop hoặc nơi hay lưu, đưa file in ngược lên đơn.
-- Tự chạy ẩn khi bật máy, bấm phím tắt là lên.
+- Tự chạy ẩn khi bật máy. Mỗi lần bấm phím tắt là một cửa sổ mới, đóng là tắt hẳn cửa sổ đó, như Explorer.
 - Lưu mật khẩu server trong kho mật khẩu của Windows (Credential Manager) để tự đăng nhập, không ghi ra file.
 
 ## Cài

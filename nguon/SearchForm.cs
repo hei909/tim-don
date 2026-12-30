@@ -1,4 +1,5 @@
-// Cửa sổ chính, tự vẽ toàn bộ. Trên là ô tìm, trái là kết quả, giữa là khung file (Panel.cs), phải là xem nhanh (PeekPane.cs), dưới là copy về máy (CopyCard.cs).
+// Một cửa sổ tìm đơn. Mở bao nhiêu cũng được, đóng cái nào là hủy hẳn cái đó (phần chạy ngầm nằm ở Program.cs).
+// Tự vẽ toàn bộ. Trên là ô tìm, trái là kết quả, giữa là khung file (Panel.cs), phải là xem nhanh (PeekPane.cs), dưới là chi tiết (Detail.cs).
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -32,39 +33,40 @@ namespace TimDon
 
         // ---------- Tìm ----------
         List<Entry> rows = new List<Entry>(); int sel = -1;
-        readonly List<Entry> recent = new List<Entry>();
+        static readonly List<Entry> recent = new List<Entry>(); static bool recentRead;
         readonly HashSet<string> shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly List<Entry> deepHits = new List<Entry>();
-        readonly HashSet<string> asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Query query = new Query(); int month, year; string where = "";
-        bool filling, waitOpen, showingRecent, deepMode, more, otherDate, badDate, reallyExit, placed; string follow, barNow = ""; int again; Point downAt; int downFile = -1, downRow = -1;
+        bool filling, waitOpen, showingRecent, deepMode, more, otherDate, badDate, reallyExit, dying; string follow, barNow = ""; int again; Point downAt; int downFile = -1, downRow = -1;
 
         string toast = "", toastBtn = ""; Action toastAct; DateTime toastEnd; bool toastBad;
-        public static int ShowMessage;
+        static Icon icon; static Rectangle lastAt; int working;      // lastAt: chỗ của cửa sổ đóng sau cùng. working: việc xóa, trả lại file đang chạy dở
+        public static readonly List<SearchForm> All = new List<SearchForm>();      // mọi cửa sổ đang có, cái dùng gần nhất nằm cuối
+        public static event Action WantNew; public static event Action<string> WantPath; readonly Action onChanged, onDone;
         public event Action OpenSettings; public event Action<string> NeedLogin; public event Action<string, string> Balloon; public Updater News;
 
         public SearchForm(Indexer index)
         {
             this.index = index;
-            Text = "Tìm đơn - In Thành Đạt"; FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; KeyPreview = true; ShowInTaskbar = true; AutoScaleMode = AutoScaleMode.None;
+            Text = "Tìm Đơn"; FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; KeyPreview = true; ShowInTaskbar = true; AutoScaleMode = AutoScaleMode.None;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
+            try { if (icon == null) icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); Icon = icon; } catch (Exception) { }
             Size = new Size(Ui.S(1200), Ui.S(900)); MinimumSize = new Size(Ui.S(MW), Ui.S(MH));
 
             for (int i = 0; i < zones.Length; i++) zones[i] = new List<Hit>();
-            foreach (TextBox t in new TextBox[] { code, date, edit }) { t.BorderStyle = BorderStyle.None; t.AutoSize = false; Controls.Add(t); Part p = t == edit ? Part.Info : Part.Search; t.GotFocus += delegate { Dirty(p); }; t.LostFocus += delegate { Dirty(p); }; }
+            foreach (TextBox t in new TextBox[] { code, date, edit }) { t.BorderStyle = BorderStyle.None; t.AutoSize = false; Controls.Add(t); Part p = t == edit ? Part.Info : t == code ? Part.Top : Part.Search; t.GotFocus += delegate { Dirty(p); }; t.LostFocus += delegate { Dirty(p); }; }
             holder.SetBounds(-20, -20, 4, 4); Controls.Add(holder); holder.GotFocus += delegate { Dirty(Part.Info); }; holder.LostFocus += delegate { Dirty(Part.Info); }; holder.KeyPress += TypeAhead;
             code.TabIndex = 0; date.TabIndex = 1; code.Cue = "Gõ mã đơn, ví dụ 57612"; date.Cue = "Ngày 28/12"; AllowDrop = true;
             code.TextChanged += delegate { Edited(); }; date.TextChanged += delegate { Edited(); };
 
-            index.Changed += delegate { Post(delegate { if (Visible && !deepMode) Run(true); }); };
-            index.Finished += delegate { Post(IndexDone); };
+            onChanged = delegate { Post(delegate { if (Visible && !deepMode) Run(true); }); }; onDone = delegate { Post(IndexDone); }; index.Changed += onChanged; index.Finished += onDone;
             deep.Found += delegate(Entry e) { lock (deepHits) if (deepHits.Count < 500) deepHits.Add(e); };
             deep.Done += delegate(bool all) { Post(delegate { DrainDeep(); if (all) Toast("Tìm sâu xong, đã xem " + Ui.Num(deep.Scanned) + " folder.", null, null, false); Invalidate(); }); };
             tick.Interval = 120; tick.Tick += delegate { Tick(); };
             InitPanel(); InitPeek();
             NewTip();
-            LoadRecent(); Skin();
+            LoadRecent(); Skin(); All.Add(this);
         }
 
         // Làm mới hẳn chú thích: gọi ToolTip.Hide rồi RemoveAll thì Windows vẫn giữ lại dòng cũ và hiện nó ở mọi chỗ.
@@ -96,7 +98,7 @@ namespace TimDon
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            int w = ClientSize.Width, h = ClientSize.Height; if (w < 50 || h < 50) return; int top = Ui.S(70), y = top + Ui.S(58), stat = Ui.S(38), cop = Ui.S(120), wl = Clamp(Ui.S(Config.WL > 0 ? Config.WL : 410), Ui.S(320), w - Ui.S(540)), rest = w - wl - 1;
+            int w = ClientSize.Width, h = ClientSize.Height; if (w < 50 || h < 50) return; int top = Ui.S(70), y = top + Ui.S(58), stat = Ui.S(38), cop = Ui.S(144), wl = Clamp(Ui.S(Config.WL > 0 ? Config.WL : 410), Ui.S(320), w - Ui.S(540)), rest = w - wl - 1;
             int wp = Config.Peek && rest >= Ui.S(440 + 260) ? Clamp(Ui.S(Config.WP > 0 ? Config.WP : 470), Ui.S(260), rest - Ui.S(440)) : 0, bh = h - stat - y;
             rTop = new Rectangle(0, 0, w, top); cSearch = new Rectangle(0, top, w, y - top); rStat = new Rectangle(0, h - stat, w, stat); cList = new Rectangle(0, y, wl, bh); cCopy = new Rectangle(wl + 1, y + bh - cop, rest, cop);
             cInfo = new Rectangle(wl + 1, y, rest - (wp > 0 ? wp + 1 : 0), bh - cop); cPeek = new Rectangle(w - wp, y, wp, bh - cop);
@@ -117,7 +119,7 @@ namespace TimDon
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics; clip = e.ClipRectangle; int w = ClientSize.Width, h = ClientSize.Height;
-            Ui.Box(g, clip, Ui.CardBg); Ui.Box(g, rTop, Ui.Bg); Ui.Box(g, rStat, Ui.Bg); Ui.Box(g, cList, Ui.Side); Ui.Box(g, cCopy, Ui.Side);
+            Ui.Box(g, clip, Ui.CardBg); Ui.Box(g, rTop, Ui.Bg); Ui.Box(g, rStat, Ui.Bg); Ui.Box(g, cList, Ui.Side); Ui.Box(g, cCopy, Ui.Dark ? Color.FromArgb(17, 19, 22) : Color.FromArgb(226, 231, 237));
             Ui.Hq(g); Do(g, Part.Top, PaintTop); Do(g, Part.Search, PaintSearch); Do(g, Part.List, PaintList); Do(g, Part.Info, PaintInfo); if (cPeek.Width > 0) Do(g, Part.Peek, PaintPeek); else zones[(int)Part.Peek].Clear(); Do(g, Part.Copy, PaintDetail); Do(g, Part.Bar, PaintBar);
             Color l = Ui.Line; Ui.Box(g, new Rectangle(0, cSearch.Bottom - 1, w, 1), l); Ui.Box(g, new Rectangle(cList.Right, cList.Y, 1, cList.Height), l); Ui.Box(g, new Rectangle(cCopy.X, cCopy.Y - 1, cCopy.Width, 1), l); Ui.Box(g, new Rectangle(0, rStat.Y, w, 1), l); if (cPeek.Width > 0) Ui.Box(g, new Rectangle(cPeek.X - 1, cPeek.Y, 1, cPeek.Height), l);
             if (sizing.Length > 0 || On("spL") || On("spR")) Ui.Box(g, new Rectangle((sizing == "spR" || On("spR") ? cPeek.X - 1 : cList.Right) - 1, cList.Y, 3, sizing == "spR" || On("spR") ? cPeek.Height : cList.Height), Ui.Accent);
@@ -146,8 +148,8 @@ namespace TimDon
             else if (code.TextLength > 0 || date.TextLength > 0 || month > 0 || year > 0 || where.Length > 0) { int kw = Ui.W("Xóa hết", 500, 16.4f) + Ui.S(26); Rectangle r = new Rectangle(rx - kw, ky, kw, kh); Ui.Fill(g, r, 6, On("clear") ? Ui.BtnHover : Ui.Chip); Ui.T(g, "Xóa hết", 500, 16.4f, Ui.Text, r, Ui.C); Zone(r, "clear", null, delegate { Reset(); code.Focus(); }); }
             else { string kt = Config.KeyText(" hoặc "); int kw = Math.Min(Ui.S(154), Ui.W(kt, 400, 15.8f) + Ui.S(18)); Rectangle r = new Rectangle(rx - kw, ky, kw, kh); if (On("keys")) Ui.Fill(g, r, 6, Ui.BtnHover); Ui.T(g, kt, 400, 15.8f, Ui.Muted, r, Ui.C); Zone(r, "keys", "Phím mở nhanh. Bấm để đổi phím khác.", delegate { if (OpenSettings != null) OpenSettings(); }); }
 
-            int x = ClientSize.Width; WinBtn(g, ref x, "close", "x", "Đóng cửa sổ, app vẫn chạy (Esc)", HideMe); bool max = WindowState == FormWindowState.Maximized; WinBtn(g, ref x, "max", max ? "restore" : "max", max ? "Thu về cỡ cũ" : "Phóng to", MaxOrNot); WinBtn(g, ref x, "min", "minus", "Thu nhỏ", delegate { WindowState = FormWindowState.Minimized; });
-            int q = Ui.S(46), gy = (rTop.Height - q) / 2; x -= Ui.S(10) + q; Ghost(g, new Rectangle(x, gy, q, q), "gear", "gear", "Cài đặt", false, delegate { if (OpenSettings != null) OpenSettings(); }); x -= q + Ui.S(2); Ghost(g, new Rectangle(x, gy, q, q), "theme", Ui.Dark ? "sun" : "moon", Ui.Dark ? "Nền sáng" : "Nền tối", false, delegate { Config.Dark = !Config.Dark; Config.TrySave(); Skin(); });
+            int x = ClientSize.Width; WinBtn(g, ref x, "close", "x", "Đóng cửa sổ (Esc)", delegate { Post(Close); }); bool max = WindowState == FormWindowState.Maximized; WinBtn(g, ref x, "max", max ? "restore" : "max", max ? "Thu về cỡ cũ" : "Phóng to", MaxOrNot); WinBtn(g, ref x, "min", "minus", "Thu nhỏ", delegate { WindowState = FormWindowState.Minimized; });
+            int q = Ui.S(46), gy = (rTop.Height - q) / 2; x -= Ui.S(10) + q; Ghost(g, new Rectangle(x, gy, q, q), "gear", "gear", "Cài đặt", false, delegate { if (OpenSettings != null) OpenSettings(); }); x -= q + Ui.S(2); Ghost(g, new Rectangle(x, gy, q, q), "theme", Ui.Dark ? "sun" : "moon", Ui.Dark ? "Nền sáng" : "Nền tối", false, delegate { Config.Dark = !Config.Dark; Config.TrySave(); foreach (SearchForm f in All.ToArray()) f.Skin(); });
             x -= q + Ui.S(2); Ghost(g, new Rectangle(x, gy, q, q), "peek", "side", Config.Peek ? "Ẩn khung xem nhanh (Alt + P)" : "Hiện khung xem nhanh (Alt + P)", Config.Peek, TogglePeek);
             if (newsW > 0 && News.Text.Length > 0)
             {
@@ -280,9 +282,12 @@ namespace TimDon
         void Toast(string t, string btn, Action a, bool bad) { toast = t; toastBtn = btn ?? ""; toastAct = a; toastBad = bad; toastEnd = DateTime.Now.AddSeconds(bad || btn != null ? 9 : 4); Dirty(Part.Toast); }
 
         public void NewsChanged() { Post(delegate { if (NewsWidth(ClientSize.Width - rField.X - Ui.S(372)) != newsW) PerformLayout(); else Dirty(Part.Top); }); }
-        public void Tell(string t, bool bad) { Post(delegate { if (!Visible) Summon(); Toast(t, null, null, bad); }); }
-        // Đang rảnh: cửa sổ đã ẩn, không copy, không còn gì chờ xóa. Lúc này mới tự nâng cấp.
-        public bool Idle { get { return !Visible && !Copying && bins.Count == 0; } }
+        public void Tell(string t, bool bad) { Post(delegate { Toast(t, null, null, bad); }); }
+        // Đang rảnh: không cửa sổ nào mở, không copy, không còn gì chờ xóa. Lúc này mới tự nâng cấp.
+        public static bool Idle { get { return All.Count == 0 && bins.Count == 0; } }
+        public static bool AnyBusy { get { return All.Exists(delegate(SearchForm f) { return f.Working; }); } }
+        // Cửa sổ đang hiện, dùng gần nhất.
+        public static SearchForm Top1 { get { for (int i = All.Count - 1; i >= 0; i--) if (All[i].Visible) return All[i]; return null; } }
 
         // ---------- Chuột ----------
         static bool IsSplit(string id) { return id == "spL" || id == "spR"; }
@@ -373,6 +378,7 @@ namespace TimDon
         {
             Entry e = Cur(); if (e == null) return; ContextMenuStrip m = MenuLook.New();
             MenuLook.Add(m, e.IsDir ? "Mở folder" : "Mở nơi chứa file", false, delegate { OpenSelected(false, false); });
+            if (e.IsDir) MenuLook.Add(m, "Mở ở cửa sổ mới", false, delegate { if (WantPath != null) WantPath(e.Path); });
             if (!e.IsDir) MenuLook.Add(m, "Mở file", false, delegate { OpenSelected(false, true); });
             MenuLook.Add(m, "Copy (rồi Ctrl+V ở chỗ khác)", false, CopyClip); CopyMenu(m); MenuLook.Add(m, "Copy đường dẫn", false, CopyPath); m.Show(this, PointToClient(MousePosition));
         }
@@ -503,8 +509,9 @@ namespace TimDon
             }
             catch (Exception ex) { Log.Write("recent", ex); }
         }
-        void LoadRecent()
+        static void LoadRecent()
         {
+            if (recentRead) return; recentRead = true;
             try
             {
                 if (File.Exists(RecentFile)) foreach (string line in File.ReadAllLines(RecentFile, Encoding.UTF8))
@@ -516,50 +523,60 @@ namespace TimDon
             catch (Exception ex) { Log.Write("recent", ex); }
         }
 
+        public static void Restyle() { foreach (SearchForm f in All.ToArray()) { if (f.editing) f.EndEdit(false, false); f.MinimumSize = new Size(Math.Min(Ui.S(MW), f.Width), Math.Min(Ui.S(MH), f.Height)); f.Skin(); } }
         // Cỡ chữ và mọi thứ trong cửa sổ. Cỡ cửa sổ giữ nguyên nên chữ nhỏ thì xem được nhiều hơn.
         public void SetZoom(int z)
         {
-            z = Math.Max(60, Math.Min(130, z)); if (editing) EndEdit(false, false); bool say = z != Config.Zoom; Config.Zoom = z; Ui.Zoom(z); MinimumSize = new Size(Math.Min(Ui.S(MW), Width), Math.Min(Ui.S(MH), Height)); Skin(); if (say) { Config.TrySave(); Toast("Cỡ chữ " + z + "%", null, null, false); }
+            z = Math.Max(60, Math.Min(130, z)); if (editing) EndEdit(false, false); bool say = z != Config.Zoom; Config.Zoom = z; Ui.Zoom(z); Restyle(); if (say) { Config.TrySave(); Toast("Cỡ chữ " + z + "%", null, null, false); }
         }
 
         // ---------- Hiện / ẩn, phím ----------
-        public void Toggle() { if (Visible && Native.GetForegroundWindow() == Handle) HideMe(); else Summon(); }
-        public void Summon()
+        // Hiện lần đầu. Dựng cửa sổ xong mới bắt đầu đọc folder, vì kết quả đọc được gửi về qua cửa sổ. beside: cửa sổ đang mở gần nhất, cái mới nằm lệch xuống một chút như Explorer. Không có thì mở đúng chỗ cũ.
+        public void Open(SearchForm beside, string path)
         {
-            if (!Visible)
+            Rectangle a = Screen.FromPoint(Cursor.Position).WorkingArea; int w = Math.Min((int)((Config.W > 0 ? Config.W : 1240) * Ui.Dpi), a.Width - Ui.S(16)), h = Math.Min((int)((Config.H > 0 ? Config.H : 900) * Ui.Dpi), a.Height - Ui.S(16));
+            w = Math.Max(w, Math.Min(Ui.S(MW), a.Width)); h = Math.Max(h, Math.Min(Ui.S(MH), a.Height)); MinimumSize = new Size(Math.Min(Ui.S(MW), w), Math.Min(Ui.S(MH), h)); Rectangle at = new Rectangle(a.X + (a.Width - w) / 2, a.Y + Math.Max(Ui.S(8), (a.Height - h) / 3), w, h);
+            Rectangle from = beside == null ? lastAt : beside.WindowState == FormWindowState.Normal ? beside.Bounds : Rectangle.Empty; int d = beside == null ? 0 : Ui.S(38);
+            if (from.Width > 0 && a.Contains(new Point(from.X + from.Width / 2, from.Y + Math.Min(from.Height / 2, Ui.S(200)))))
             {
-                deepMode = waitOpen = false; if (live.Count == 0) toast = ""; shownEntry = null; cwd = ""; Rectangle a = Screen.FromPoint(Cursor.Position).WorkingArea;
-                if (WindowState != FormWindowState.Maximized && (!placed || !a.Contains(new Point(Left + Width / 2, Top + Height / 2))))      // lần đầu, hoặc đang ở màn hình khác: đặt giữa màn hình có chuột
-                {
-                    int w = Math.Min((int)((Config.W > 0 ? Config.W : 1240) * Ui.Dpi), a.Width - Ui.S(16)), h = Math.Min((int)((Config.H > 0 ? Config.H : 900) * Ui.Dpi), a.Height - Ui.S(16));
-                    w = Math.Max(w, Math.Min(Ui.S(MW), a.Width)); h = Math.Max(h, Math.Min(Ui.S(MH), a.Height)); MinimumSize = new Size(Math.Min(Ui.S(MW), w), Math.Min(Ui.S(MH), h)); Bounds = new Rectangle(a.X + (a.Width - w) / 2, a.Y + Math.Max(Ui.S(8), (a.Height - h) / 3), w, h); placed = true;
-                }
-                Reset(); Show();
+                at.Location = new Point(Math.Max(a.X, Math.Min(from.X + d, a.Right - w)), Math.Max(a.Y, Math.Min(from.Y + d, a.Bottom - h)));
+                if (d > 0 && (at.X - from.X < d / 2 || at.Y - from.Y < d / 2)) at.Location = new Point(at.X - from.X < d / 2 ? a.X + Ui.S(16) : at.X, at.Y - from.Y < d / 2 ? a.Y + Ui.S(8) : at.Y);      // hết chỗ thì quay lên góc
             }
-            NoShadows(); tick.Start(); if (WindowState == FormWindowState.Minimized) Native.ShowWindow(Handle, 9);      // 9: trả về đúng cỡ trước khi thu nhỏ
-            Native.BringToFront(Handle); Activate(); code.Focus(); code.SelectAll();
+            Bounds = at; IntPtr ready = Handle; Reset(); Show(); NoShadows(); tick.Start(); Native.BringToFront(Handle); Activate(); code.Focus(); if (path != null) { code.Text = path; code.SelectAll(); }
             if ((DateTime.Now - index.LastDone).TotalSeconds > 15) index.Refresh(false);
         }
+        // Cửa sổ đã đóng nhưng việc dở dang cần hỏi người dùng: hiện lại.
+        void Back() { dying = false; if (!Visible) Show(); tick.Start(); if (WindowState == FormWindowState.Minimized) Native.ShowWindow(Handle, 9); Native.BringToFront(Handle); Activate(); }      // 9: trả về đúng cỡ trước khi thu nhỏ
         // Quay lại cửa sổ: xem lại folder một nhịp cho chắc, phòng khi server không báo có file mới.
-        protected override void OnActivated(EventArgs e) { base.OnActivated(e); if (cwd.Length > 0 && !loading && Environment.TickCount - readAt > 2000) Read(); }
-        public void HideMe() { if (editing) EndEdit(false, false); deep.Cancel(); SetHot(null); NewTip(); if (view != null) view.Close(); Hide(); if (live.Count == 0 && bins.Count == 0) tick.Stop(); Unwatch(); Sweep(2); }
+        protected override void OnActivated(EventArgs e) { base.OnActivated(e); if (All.Remove(this)) All.Add(this); if (cwd.Length > 0 && !loading && Environment.TickCount - readAt > 2000) Read(); }
         public static void NoShadows() { ThreadPool.QueueUserWorkItem(delegate { try { int n = Native.ClearShadows(); if (n > 0) Log.Write("shadow", new IOException("da an " + n + " bong cu")); } catch (Exception ex) { Log.Write("shadow", ex); } }); }
-        // Ẩn xong thì soát lại: còn mảnh nào của app nằm trên màn hình thì dọn nốt.
-        void Sweep(int times)
+        // Đóng xong thì soát lại: còn mảnh nào của app nằm trên màn hình thì dọn nốt.
+        static void Sweep(int times)
         {
-            Post(delegate { if (Visible || OwnedForms.Length > 0 || Form.ActiveForm != null) return; List<IntPtr> keep = new List<IntPtr>(); foreach (Form f in Application.OpenForms) if (f.Visible) keep.Add(f.Handle); if (keep.Count > 0) return; int n = Native.HideLeftovers(keep); if (n > 0) Log.Write("sweep", new IOException(n + " manh con sot")); NoShadows(); });
-            if (times > 1) { System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); t.Interval = 250; t.Tick += delegate { t.Dispose(); Sweep(times - 1); }; t.Start(); }
+            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); t.Interval = times > 1 ? 60 : 300; t.Tick += delegate
+            {
+                t.Dispose(); if (times > 1) Sweep(times - 1); if (Form.ActiveForm != null) return; List<IntPtr> keep = new List<IntPtr>(); foreach (Form f in Application.OpenForms) if (f.Visible) keep.Add(f.Handle); if (keep.Count > 0) return; int n = Native.HideLeftovers(keep); if (n > 0) Log.Write("sweep", new IOException(n + " manh con sot")); NoShadows();
+            };
+            t.Start();
         }
-        public void ExitNow() { reallyExit = true; StopAll(); FlushBins(); Close(); }
-        public int ErrorOf(string server) { ServerState s; lock (index.Servers) return index.Servers.TryGetValue(server, out s) ? s.Error : 0; }
-        public bool Copying { get { return live.Count > 0 || line.Count > 0; } }
-        public void LoginAgain() { lock (index.Servers) index.Servers.Clear(); index.Refresh(false); Invalidate(); }
-        protected override void OnFormClosing(FormClosingEventArgs e) { if (!reallyExit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; HideMe(); } base.OnFormClosing(e); }
+        public static void ExitAll() { foreach (SearchForm f in All.ToArray()) { f.reallyExit = true; f.StopAll(); f.Close(); } FlushBins(); }
+        bool Working { get { return live.Count > 0 || line.Count > 0 || working > 0; } }
+        public void LoginAgain() { lock (index.Servers) index.Servers.Clear(); index.Refresh(false); foreach (SearchForm f in All.ToArray()) f.Invalidate(); }
+        // Đóng là hủy hẳn cửa sổ. Còn việc copy, xóa chạy dở thì ẩn đi cho chạy nốt, xong mới hủy.
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (editing) EndEdit(false, false); deep.Cancel(); if (view != null) view.Close(); if (Visible) lastAt = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            if (!reallyExit && e.CloseReason == CloseReason.UserClosing && Working) { e.Cancel = true; dying = true; SetHot(null); NewTip(); Hide(); Unwatch(); Sweep(2); } base.OnFormClosing(e);
+        }
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            base.OnFormClosed(e); All.Remove(this); index.Changed -= onChanged; index.Finished -= onDone; token++; peekSeq++; Unwatch(); foreach (System.Windows.Forms.Timer t in new System.Windows.Forms.Timer[] { tick, peekT, slowT, laterT, pokeT, aheadT }) t.Dispose(); try { tip.Active = false; } catch (Exception) { } tip.Dispose(); Sweep(2);
+        }
+        void Retire() { if (dying && !Visible && !Working) Post(Close); }
         protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); if (WindowState != FormWindowState.Normal) return; Config.W = (int)(Width / Ui.Dpi); Config.H = (int)(Height / Ui.Dpi); Config.TrySave(); }
 
         protected override void WndProc(ref Message m)
         {
-            if (ShowMessage != 0 && m.Msg == ShowMessage) { Summon(); return; }
             // Có khung kéo chuẩn của Windows nhưng không hiện viền: phần vẽ của app phủ kín cả cửa sổ.
             if (m.Msg == 0x83) { m.Result = IntPtr.Zero; return; }
             if (m.Msg == 0x7C && (int)m.WParam.ToInt64() == -16) System.Runtime.InteropServices.Marshal.WriteInt32(m.LParam, 4, System.Runtime.InteropServices.Marshal.ReadInt32(m.LParam, 4) | Native.THICK);
@@ -588,7 +605,9 @@ namespace TimDon
             bool text = (code.Focused && code.SelectionLength > 0) || (date.Focused && date.SelectionLength > 0); int page = Math.Max(1, sList.View.Height / Math.Max(1, sList.Row) - 1);
             switch (k)
             {
-                case Keys.Escape: if (deep.Running) StopDeep(); else HideMe(); return true;
+                case Keys.Escape: if (deep.Running) StopDeep(); else Post(Close); return true;
+                case Keys.Control | Keys.W: Post(Close); return true;
+                case Keys.Control | Keys.N: if (WantNew != null) WantNew(); return true;
                 case Keys.Enter: OpenSelected(false, false); return true;
                 case Keys.Control | Keys.Enter: OpenSelected(true, false); return true;
                 case Keys.Shift | Keys.Enter: OpenSelected(false, true); return true;

@@ -86,27 +86,32 @@ namespace TimDon
             if (a.Dirs > 0) f.Add(new string[] { a.Shallow ? "Số folder" : "Folder", Ui.Num(a.Dirs) }); if (a.Files > 0) { f.Add(new string[] { "File", Ui.Num(a.Files) }); f.Add(new string[] { "Gồm", a.Mix() }); } if (a.Dirs + a.Files == 0) f.Add(new string[] { "Bên trong", "Trống" });
         }
 
+        // Nhóm màu: 1 dung lượng (xanh dương), 2 kích thước (cam), 3 màu in (xanh lá), 0 còn lại (xám).
+        static int Group(string k) { return k.IndexOf("ung lượng") >= 0 || k == "Khi giải nén" ? 1 : k == "Kích thước" || k.StartsWith("Khổ") ? 2 : k == "Hệ màu" || k == "Độ phân giải" ? 3 : 0; }
         void PaintDetail(Graphics g)
         {
-            int x = cCopy.X + Ui.S(16), w = cCopy.Width - Ui.S(32), y = cCopy.Y + Ui.S(10); bool busy = Busy(); if (busy) { PaintJob(g, x, y + Ui.S(4), w); y += Ui.S(50); }
-            if (cwd.Length == 0) { if (!busy) Ui.T(g, "Chọn một đơn hoặc một file để xem chi tiết", 400, 15.4f, Ui.Muted, cCopy, Ui.C); return; }
+            Rectangle card = new Rectangle(cCopy.X + Ui.S(12), cCopy.Y + Ui.S(10), cCopy.Width - Ui.S(24), cCopy.Height - Ui.S(23)); Ui.Raised(g, card, 11, Ui.Dark ? Color.FromArgb(37, 43, 50) : Color.White);
+            int pad = Ui.S(12), x = card.X + pad, w = card.Width - 2 * pad, y = card.Y + Ui.S(8), h = Ui.S(36); bool busy = Busy(); if (busy) { PaintJob(g, x, y + Ui.S(2), w); }
+            if (cwd.Length == 0) { if (!busy) Ui.T(g, "Chọn một đơn hoặc một file để xem chi tiết", 400, 15.4f, Ui.Muted, card, Ui.C); return; }
             string name; FsItem one; List<string[]> f = Facts(out name, out one);
             if (!busy)
             {
-                int h = Ui.S(36), iw = Ui.S(38), tx = x + iw + Ui.S(12), rx = x + w; if (one != null && !one.IsDir) Ui.FileTile(g, new Rectangle(x, y + (h - Ui.S(24)) / 2, iw, Ui.S(24)), one.Name); else Ui.FolderTile(g, new Rectangle(x + Ui.S(2), y + (h - Ui.S(28)) / 2, Ui.S(34), Ui.S(28)), one != null && Wide(one.Path));
+                int iw = Ui.S(38), tx = x + iw + Ui.S(12), rx = x + w; if (one != null && !one.IsDir) Ui.FileTile(g, new Rectangle(x, y + (h - Ui.S(24)) / 2, iw, Ui.S(24)), one.Name); else Ui.FolderTile(g, new Rectangle(x + Ui.S(2), y + (h - Ui.S(28)) / 2, Ui.S(34), Ui.S(28)), one != null && Wide(one.Path));
                 if (one != null)
                 {
-                    FsItem o = one; string t = o.IsDir ? "Vào folder" : "Mở file"; int bw = Ui.W(t, 500, 15.6f) + Ui.S(50); Rectangle b = new Rectangle(rx - bw, y, bw, h); Ui.Fill(g, b, 8, On("dopen") ? Ui.BtnHover : Ui.Chip); Ui.Icon(g, o.IsDir ? "folder-open" : "up-out", b.X + Ui.S(12), b.Y + (h - Ui.S(19)) / 2f, Ui.S(19), Ui.Text, 1.9f); Ui.T(g, t, 500, 15.6f, Ui.Text, new Rectangle(b.X + Ui.S(38), b.Y, bw - Ui.S(42), h), Ui.L);
+                    FsItem o = one; string t = o.IsDir ? "Vào folder" : "Mở file"; int bw = Ui.W(t, 600, 15.6f) + Ui.S(50); Rectangle b = new Rectangle(rx - bw, y, bw, h); Ui.Fill(g, b, 8, On("dopen") ? Ui.BlueHover : Ui.Blue); Ui.Icon(g, o.IsDir ? "folder-open" : "up-out", b.X + Ui.S(12), b.Y + (h - Ui.S(19)) / 2f, Ui.S(19), Color.White, 1.9f); Ui.T(g, t, 600, 15.6f, Color.White, new Rectangle(b.X + Ui.S(38), b.Y, bw - Ui.S(42), h), Ui.L);
                     Zone(b, "dopen", o.IsDir ? "Vào xem bên trong" : "Mở bằng phần mềm trên máy", delegate { OpenItem(o); }); rx = b.X - Ui.S(8);
                     Rectangle c = new Rectangle(rx - h, y, h, h); Ghost(g, c, "dpath", "link", "Copy đường dẫn", false, delegate { SetText(o.Path); }); rx = c.X - Ui.S(8);
                 }
-                Ui.T(g, name, 600, 18.4f, Ui.Text, new Rectangle(tx, y, rx - tx, h), Ui.L); y += Ui.S(46);
+                Ui.T(g, name, 600, 18.4f, Ui.Text, new Rectangle(tx, y, rx - tx, h), Ui.L);
             }
-            int cx = x, gap = Ui.S(30), right = x + w;
+            // Mỗi thông tin một ô, cùng nhóm cùng màu.
+            y += h + Ui.S(9); int cx = x, gap = Ui.S(8), right = x + w, th = card.Bottom - Ui.S(10) - y, ip = Ui.S(13);
             foreach (string[] p in f)
             {
-                if (p[1].Length == 0) continue; int need = Math.Max(Ui.W(p[0], 400, 14.4f), Ui.W(p[1], 600, 17.4f)) + Ui.S(3), can = right - cx; if (need > can) { if (can < Ui.S(110) || p[0] != "Gồm") continue; need = can; }
-                Ui.T(g, p[0], 400, 14.4f, Ui.Muted, new Rectangle(cx, y, need, Ui.S(22)), Ui.L); Ui.T(g, p[1], 600, 17.4f, Ui.Text, new Rectangle(cx, y + Ui.S(22), need, Ui.S(28)), Ui.L); cx += need + gap;
+                if (p[1].Length == 0) continue; int k = Group(p[0]), need = Math.Max(Ui.W(p[0], 500, 13.8f), Ui.W(p[1], 600, 17.6f)) + 2 * ip + Ui.S(2), can = right - cx; if (need > can) { if (can < Ui.S(140) || p[0] != "Gồm") continue; need = can; }
+                Rectangle r = new Rectangle(cx, y, need, th); Color bg = k == 1 ? Ui.BlueSoft : k == 2 ? Ui.OrangeSoft : k == 3 ? Ui.GreenSoft : Ui.Dark ? Color.FromArgb(50, 58, 67) : Color.FromArgb(236, 240, 244), ink = k == 1 ? Ui.Accent : k == 2 ? Ui.OrangeText : k == 3 ? Ui.Green : Ui.Muted;
+                Ui.Fill(g, r, 8, bg); Ui.Fill(g, new Rectangle(r.X, r.Y + Ui.S(9), Ui.S(3), r.Height - Ui.S(18)), 2, ink); Ui.T(g, p[0], 500, 13.8f, ink, new Rectangle(r.X + ip, r.Y + Ui.S(6), r.Width - 2 * ip + Ui.S(3), Ui.S(20)), Ui.L); Ui.T(g, p[1], 600, 17.6f, Ui.Text, new Rectangle(r.X + ip, r.Y + Ui.S(26), r.Width - 2 * ip + Ui.S(3), r.Height - Ui.S(31)), Ui.L); cx += need + gap;
             }
         }
     }

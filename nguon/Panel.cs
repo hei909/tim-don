@@ -22,8 +22,8 @@ namespace TimDon
 
         // Danh sách đã đọc được giữ lại: mở lại là hiện ngay, rồi đọc lại ngầm để cập nhật.
         class Seen { public List<FsItem> Items; public int At; }
-        readonly Dictionary<string, Seen> seen = new Dictionary<string, Seen>(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, KeyValuePair<int, long>> sizes = new Dictionary<string, KeyValuePair<int, long>>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, Seen> seen = new Dictionary<string, Seen>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, KeyValuePair<int, long>> sizes = new Dictionary<string, KeyValuePair<int, long>>(StringComparer.OrdinalIgnoreCase);
 
         void InitPanel()
         {
@@ -34,7 +34,7 @@ namespace TimDon
             edit.LostFocus += delegate { if (editing) BeginInvoke(new Action(delegate { if (editing && !edit.Focused) EndEdit(true, false); })); };
         }
 
-        void Keep(string dir, List<FsItem> l)
+        static void Keep(string dir, List<FsItem> l)
         {
             lock (seen)
             {
@@ -42,14 +42,14 @@ namespace TimDon
                 seen[dir] = new Seen { Items = l, At = Environment.TickCount };
             }
         }
-        List<FsItem> Kept(string dir) { lock (seen) { Seen s; if (!seen.TryGetValue(dir, out s)) return null; return s.Items.ConvertAll(delegate(FsItem i) { return i.Clone(); }); } }
+        static List<FsItem> Kept(string dir) { lock (seen) { Seen s; if (!seen.TryGetValue(dir, out s)) return null; return s.Items.ConvertAll(delegate(FsItem i) { return i.Clone(); }); } }
 
         // Đổi đơn đang chọn.
         void Picked()
         {
             Entry e = Cur(); aheadT.Stop(); aheadT.Start(); if (e != null && shownEntry != null && string.Equals(e.Path, shownEntry.Path, StringComparison.OrdinalIgnoreCase)) return;
             shownEntry = e; trail.Clear(); fresh.Clear();
-            if (e == null) { token++; cwd = ""; files = new List<FsItem>(); loading = false; cursor = anchor = -1; if (editing) EndEdit(false, false); Unwatch(); return; }
+            if (e == null) { token++; cwd = ""; files = new List<FsItem>(); loading = false; cursor = anchor = -1; if (editing) EndEdit(false, false); Unwatch(); Named(); return; }
             Go(e.IsDir ? e.Path : e.Parent.Path, e.IsDir ? null : e.Path, false, true);
         }
 
@@ -60,8 +60,9 @@ namespace TimDon
             if (editing) EndEdit(false, false); if (remember && cwd.Length > 0 && !Same(cwd, dir)) { trail.Add(cwd); if (trail.Count > 50) trail.RemoveAt(0); }
             token++; cwd = dir; pick = select; pickOn = tick; cursor = anchor = -1; sFiles.Off = 0; loadError = null; sumDone = false; newest = DateTime.MinValue; SetHot(null);
             List<FsItem> k = Kept(dir); files = k ?? new List<FsItem>(); loading = k == null; slow = false; slowT.Stop(); if (loading) slowT.Start(); else { foreach (FsItem i in files) FillSize(i); Sort(); Pickup(); }
-            Read(); laterT.Stop(); laterT.Start(); Dirty(Part.Info, Part.Copy);
+            Read(); laterT.Stop(); laterT.Start(); Dirty(Part.Info, Part.Copy); Named();
         }
+        void Named() { string t = cwd.Length > 0 ? Label(cwd) + " - Tìm Đơn" : "Tìm Đơn"; if (Text != t) Text = t; }      // mở nhiều cửa sổ thì nhìn taskbar là biết cái nào
         static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
         void GoBack() { if (trail.Count == 0) return; string p = trail[trail.Count - 1], from = cwd; trail.RemoveAt(trail.Count - 1); Go(p, Indexer.Under(from, p) ? from : null, false); }
         static string Up(string p) { int k = p.LastIndexOf('\\'); if (k < 0) return null; string u = p.Substring(0, k); return u.StartsWith("\\\\") ? (u.IndexOf('\\', 2) > 0 ? u : null) : u.Length > 2 ? u : null; }
@@ -390,15 +391,15 @@ namespace TimDon
         // ---------- Xóa ----------
         // Trên server: cất vào folder ẩn cạnh đó, còn hoàn tác được trong 15 giây, sau đó mới xóa thật. Trên máy: vào Thùng rác của Windows.
         class Bin { public string Dir, Box; public List<string> Names; public DateTime Until; }
-        readonly List<Bin> bins = new List<Bin>(); readonly HashSet<string> gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase); Action undoLast; const int KEEP = 15;      // gone: đang xóa dở, đừng hiện lại
+        static readonly List<Bin> bins = new List<Bin>(); static readonly List<string> half = new List<string>(); static readonly HashSet<string> gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase); Action undoLast; const int KEEP = 15;      // gone: đang xóa dở, đừng hiện lại
         void Undo() { Action a = undoLast; undoLast = null; if (a == null) Toast("Không còn gì để hoàn tác.", null, null, true); else a(); }
         static string BinFile { get { return System.IO.Path.Combine(Config.Dir, "choxoa.txt"); } }
-        void SaveBins() { try { List<string> l = new List<string>(); foreach (Bin b in bins) l.Add(b.Box); File.WriteAllLines(BinFile, l.ToArray(), System.Text.Encoding.UTF8); } catch (Exception ex) { Log.Write("bin", ex); } }
+        static void SaveBins() { try { List<string> l = new List<string>(); lock (bins) { foreach (Bin b in bins) l.Add(b.Box); l.AddRange(half); } lock (gone) File.WriteAllLines(BinFile, l.ToArray(), System.Text.Encoding.UTF8); } catch (Exception ex) { Log.Write("bin", ex); } }
         // Lần trước tắt máy giữa chừng thì lần này xóa nốt.
         public static void OldBins() { try { if (!File.Exists(BinFile)) return; string[] l = File.ReadAllLines(BinFile, System.Text.Encoding.UTF8); foreach (string b in l) if (b.Length > 0 && Fs.IsDir(b)) Fs.Wipe(b); File.Delete(BinFile); } catch (Exception ex) { Log.Write("bin", ex); } }
-        void CheckBins() { for (int i = bins.Count - 1; i >= 0; i--) if (DateTime.Now > bins[i].Until) { Bin b = bins[i]; bins.RemoveAt(i); if (undoBin == b) { undoBin = null; undoLast = null; } Wipe(b, true); } }
-        void FlushBins() { foreach (Bin b in bins) Wipe(b, false); bins.Clear(); }
-        void Wipe(Bin b, bool back) { Thread t = new Thread(delegate() { int bad = Fs.Wipe(b.Box); if (bad > 0) Log.Write("wipe", new IOException(b.Box + ": " + bad)); Post(SaveBins); }); t.IsBackground = back; t.Start(); }
+        public static void CheckBins() { for (int i = bins.Count - 1; i >= 0; i--) if (DateTime.Now > bins[i].Until) { Bin b = bins[i]; lock (bins) bins.RemoveAt(i); foreach (SearchForm f in All.ToArray()) if (f.undoBin == b) { f.undoBin = null; f.undoLast = null; } Wipe(b, true); } }
+        static void FlushBins() { foreach (Bin b in bins) Wipe(b, false); lock (bins) bins.Clear(); }
+        static void Wipe(Bin b, bool back) { Thread t = new Thread(delegate() { int bad = Fs.Wipe(b.Box); if (bad > 0) Log.Write("wipe", new IOException(b.Box + ": " + bad)); SaveBins(); }); t.IsBackground = back; t.Start(); }
         Bin undoBin;
 
         void Remove()
@@ -407,29 +408,29 @@ namespace TimDon
             int nf = 0, nd = 0; long size = 0; bool known = true; foreach (FsItem i in t) { if (i.IsDir && index.Has(i.Path)) { Toast("\"" + i.Name + "\" chứa nhiều đơn nên app không xóa. Cần xóa thì mở bằng Explorer.", null, null, true); return; } if (i.IsDir) { nd++; if (i.Files < 0) known = false; else nf += i.Files; } else nf++; size += i.Size; }
             string what = t.Count == 1 ? "\"" + Txt.Compose(t[0].Name) + "\"" : t.Count + " mục đã chọn", inside = nd == 0 ? (t.Count > 1 ? Ui.Size(size) + ".\n" : "") : known ? "Gồm " + Ui.Num(nf) + " file, " + Ui.Size(size) + ".\n" : "Xóa cả folder và mọi thứ bên trong.\n";
             string where1 = net ? "File nằm trên server, xóa là các máy khác cũng mất. Bấm Hoàn tác được trong " + KEEP + " giây." : "File được cho vào Thùng rác của Windows."; if (!YesForm.Ask(this, "Xóa " + (what.Length > 40 ? what.Substring(0, 39) + "…\"" : what) + "?", inside + where1, "Xóa", true)) return;
-            foreach (FsItem i in t) { files.Remove(i); gone.Add(i.Path); } cursor = anchor = -1; sumDone = false; Dirty(Part.Info, Part.Copy); if (view != null) view.Close();      // mất khỏi danh sách ngay, server làm sau
+            foreach (FsItem i in t) { files.Remove(i); gone.Add(i.Path); } cursor = anchor = -1; sumDone = false; Dirty(Part.Info, Part.Copy); if (view != null) view.Close(); working++;      // mất khỏi danh sách ngay, server làm sau
             Thread th = new Thread(delegate()
             {
                 List<string> done = new List<string>(), bad = new List<string>(); string box = null, err = null;
                 if (!net) { List<string> p = new List<string>(); foreach (FsItem i in t) p.Add(i.Path); if (Native.Recycle(p)) foreach (FsItem i in t) done.Add(i.Name); else err = "Windows không cho xóa, có thể file đang mở."; }
-                else try { box = Fs.NewBin(dir); foreach (FsItem i in t) { string e = Fs.Rename(i.Path, box + "\\" + i.Name); if (e == null) done.Add(i.Name); else bad.Add(Txt.Compose(i.Name) + ": " + e.Replace("đổi tên.", "xóa.").Replace("Không đổi được", "Không xóa được")); } if (done.Count == 0) Fs.DropBin(box); } catch (IOException ex) { err = ex.Message; }
+                else try { box = Fs.NewBin(dir); lock (bins) half.Add(box); SaveBins(); foreach (FsItem i in t) { string e = Fs.Rename(i.Path, box + "\\" + i.Name); if (e == null) done.Add(i.Name); else bad.Add(Txt.Compose(i.Name) + ": " + e.Replace("đổi tên.", "xóa.").Replace("Không đổi được", "Không xóa được")); } if (done.Count == 0) Fs.DropBin(box); } catch (IOException ex) { err = ex.Message; }
                 Post(delegate
                 {
-                    foreach (FsItem i in t) gone.Remove(i.Path); if (Same(cwd, dir)) { Read(); laterT.Stop(); laterT.Start(); } After(dir); if (err != null) { Toast("Chưa xóa được. " + err, null, null, true); return; }
+                    working--; Retire(); if (box != null) { lock (bins) half.Remove(box); } foreach (FsItem i in t) gone.Remove(i.Path); if (Same(cwd, dir)) { Read(); laterT.Stop(); laterT.Start(); } After(dir); if (err != null) { Toast("Chưa xóa được. " + err, null, null, true); return; }
                     string msg = "Đã xóa " + (done.Count == 1 ? "\"" + Txt.Compose(done[0]) + "\"" : done.Count + " mục"); if (bad.Count > 0) msg = (done.Count > 0 ? msg + ". " : "") + (bad.Count == 1 ? "Còn " + bad[0] : bad.Count + " mục chưa xóa được, ví dụ " + bad[0]);
                     if (box == null || done.Count == 0) { Toast(msg, null, null, bad.Count > 0); return; }
-                    Bin b = new Bin { Dir = dir, Box = box, Names = done, Until = DateTime.Now.AddSeconds(KEEP) }; bins.Add(b); SaveBins(); undoBin = b; undoLast = delegate { Restore(b); }; tick.Start(); Toast(msg, "Hoàn tác", Undo, bad.Count > 0); toastEnd = b.Until.AddSeconds(-0.5);
+                    Bin b = new Bin { Dir = dir, Box = box, Names = done, Until = DateTime.Now.AddSeconds(KEEP) }; lock (bins) bins.Add(b); SaveBins(); undoBin = b; undoLast = delegate { Restore(b); }; tick.Start(); Toast(msg, "Hoàn tác", Undo, bad.Count > 0); toastEnd = b.Until.AddSeconds(-0.5);
                 });
             });
             th.SetApartmentState(ApartmentState.STA); th.IsBackground = false; th.Start();
         }
         void Restore(Bin b)
         {
-            if (!bins.Remove(b)) { Toast("Hết giờ hoàn tác, đã xóa thật rồi.", null, null, true); return; } undoBin = null;
+            bool had; lock (bins) had = bins.Remove(b); if (!had) { Toast("Hết giờ hoàn tác, đã xóa thật rồi.", null, null, true); return; } undoBin = null; working++;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 List<string> bad = new List<string>(); string last = null; foreach (string n in b.Names) { string to = b.Dir + "\\" + n; if (Fs.Exists(to)) to = b.Dir + "\\" + Fs.FreeName(b.Dir, n, Fs.IsDir(b.Box + "\\" + n)); string e = Fs.Rename(b.Box + "\\" + n, to); if (e != null) bad.Add(n + ": " + e); else last = to; } Fs.DropBin(b.Box);
-                Post(delegate { SaveBins(); if (Same(cwd, b.Dir)) { pick = last; pickOn = false; Read(); } After(b.Dir); Toast(bad.Count == 0 ? "Đã trả lại " + (b.Names.Count == 1 ? "\"" + Txt.Compose(b.Names[0]) + "\"" : b.Names.Count + " mục") + "." : "Chưa trả lại được " + bad[0] + " File còn trong folder ẩn " + b.Box, null, null, bad.Count > 0); });
+                Post(delegate { working--; Retire(); SaveBins(); if (Same(cwd, b.Dir)) { pick = last; pickOn = false; Read(); } After(b.Dir); Toast(bad.Count == 0 ? "Đã trả lại " + (b.Names.Count == 1 ? "\"" + Txt.Compose(b.Names[0]) + "\"" : b.Names.Count + " mục") + "." : "Chưa trả lại được " + bad[0] + " File còn trong folder ẩn " + b.Box, null, null, bad.Count > 0); });
             });
         }
 
@@ -437,7 +438,7 @@ namespace TimDon
         void FileMenu(int n)
         {
             if (n >= files.Count) return; FsItem f = files[n]; bool one = Ticked().Count <= 1; ContextMenuStrip m = MenuLook.New();
-            if (one) { MenuLook.Add(m, f.IsDir ? "Mở folder" : "Mở file", false, delegate { OpenItem(f); }); MenuLook.Add(m, f.IsDir ? "Mở bằng Explorer" : "Hiện file trong Explorer", false, delegate { OpenPath(f.Path, f.IsDir, false); }); m.Items.Add(new ToolStripSeparator()); }
+            if (one) { MenuLook.Add(m, f.IsDir ? "Mở folder" : "Mở file", false, delegate { OpenItem(f); }); if (f.IsDir) MenuLook.Add(m, "Mở ở cửa sổ mới", false, delegate { if (WantPath != null) WantPath(f.Path); }); MenuLook.Add(m, f.IsDir ? "Mở bằng Explorer" : "Hiện file trong Explorer", false, delegate { OpenPath(f.Path, f.IsDir, false); }); m.Items.Add(new ToolStripSeparator()); }
             MenuLook.Add(m, "Copy (Ctrl + C)", false, CopyClip); CopyMenu(m);
             if (one && f.IsDir) MenuLook.Add(m, "Dán vào folder này", false, delegate { if (!PasteInto(f.Path)) Toast("Chưa có file nào để dán.", null, null, true); });
             if (one) { m.Items.Add(new ToolStripSeparator()); if (!f.IsDir) MenuLook.Add(m, "Xem nhanh (phím cách)", false, OpenView); MenuLook.Add(m, "Đổi tên (F2)", false, Rename); MenuLook.Add(m, "Copy đường dẫn", false, delegate { SetText(f.Path); }); }
