@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 namespace TimDon
 {
@@ -177,35 +176,45 @@ namespace TimDon
     class SettingsForm : Dlg
     {
         readonly Field roots, saved; readonly Toggle auto, dark, open, self; readonly KeyBox k1, k2; string hint; bool bad; int zoom = Config.Zoom; public bool Changed;
-        public SettingsForm(Indexer index, Updater up) : base("Cài đặt", null, 620, 794)
+        public SettingsForm(Indexer index, Updater up) : base("Cài đặt", null, 620, 842)
         {
             int w = ClientSize.Width - 2 * P, half = (w - Ui.S(12)) / 2;
             k1 = new KeyBox("Phím 1", Config.Keys.Count > 0 ? Config.Keys[0] : new Combo()); k1.SetBounds(P, Ui.S(92), half, Ui.S(46)); Controls.Add(k1);
             k2 = new KeyBox("Phím 2", Config.Keys.Count > 1 ? Config.Keys[1] : new Combo()); k2.SetBounds(P + w - half, Ui.S(92), half, Ui.S(46)); Controls.Add(k2);
             k1.Changed += delegate { Hint(k1); }; k2.Changed += delegate { Hint(k2); }; Hint(null);
             roots = new Field(string.Join("\r\n", Config.Roots.ToArray()), true); roots.SetBounds(P, Ui.S(210), w, Ui.S(66)); Controls.Add(roots);
-            Btn b1 = Add("Đăng nhập server…", 0, P, Ui.S(286), Ui.S(180), null), b2 = Add("Quét lại toàn bộ", 0, P + Ui.S(192), Ui.S(286), Ui.S(170), null);
-            saved = new Field(string.Join("\r\n", Config.Saved.ToArray()), true); saved.SetBounds(P, Ui.S(370), w, Ui.S(86)); Controls.Add(saved);
-            open = new Toggle("Mở folder khi copy xong", null, Config.OpenAfter); open.SetBounds(P, Ui.S(470), w, Ui.S(36)); Controls.Add(open);
-            auto = new Toggle("Tự chạy khi mở máy", null, AutoStart.On); auto.SetBounds(P, Ui.S(514), w, Ui.S(36)); Controls.Add(auto);
-            dark = new Toggle("Giao diện nền tối", null, Config.Dark); dark.SetBounds(P, Ui.S(558), w, Ui.S(36)); Controls.Add(dark);
-            self = new Toggle("Tự nâng cấp khi có bản mới", null, Config.SelfUpdate); self.SetBounds(P, Ui.S(646), w, Ui.S(36)); Controls.Add(self);
-            Btn zm = Add("−", 0, ClientSize.Width - P - Ui.S(150), Ui.S(603), Ui.S(42), null), zp = Add("+", 0, ClientSize.Width - P - Ui.S(42), Ui.S(603), Ui.S(42), null); zm.Height = zp.Height = Ui.S(34); zm.Click += delegate { zoom = Math.Max(60, zoom - 5); Invalidate(); }; zp.Click += delegate { zoom = Math.Min(130, zoom + 5); Invalidate(); };
-            Add("Đóng", 0, ClientSize.Width - P - Ui.S(110), Ui.S(730), Ui.S(110), delegate { Close(); });
-            Add("Lưu cài đặt", 1, ClientSize.Width - P - Ui.S(270), Ui.S(730), Ui.S(148), delegate
+            Btn b1 = Add("Lưu mật khẩu server…", 0, P, Ui.S(286), Ui.S(206), null), b2 = Add("Quét lại toàn bộ", 0, P + Ui.S(218), Ui.S(286), Ui.S(170), null); Tell();
+            saved = new Field(string.Join("\r\n", Config.Saved.ToArray()), true); saved.SetBounds(P, Ui.S(402), w, Ui.S(86)); Controls.Add(saved);
+            open = new Toggle("Mở folder khi copy xong", null, Config.OpenAfter); open.SetBounds(P, Ui.S(502), w, Ui.S(36)); Controls.Add(open);
+            string kt = Config.KeyText(" hoặc "); auto = new Toggle("Tự chạy khi mở máy", AutoStart.How.StartsWith("tự chạy") ? "Lần này app tự chạy lúc " + AutoStart.Began.ToString("HH:mm") + ". Bấm " + kt + " là lên." : "Bật máy xong bấm " + kt + " là lên, không cần mở app.", AutoStart.On); auto.SetBounds(P, Ui.S(545), w, Ui.S(48)); Controls.Add(auto);
+            dark = new Toggle("Giao diện nền tối", null, Config.Dark); dark.SetBounds(P, Ui.S(602), w, Ui.S(36)); Controls.Add(dark);
+            self = new Toggle("Tự nâng cấp khi có bản mới", null, Config.SelfUpdate); self.SetBounds(P, Ui.S(690), w, Ui.S(36)); Controls.Add(self);
+            Btn zm = Add("−", 0, ClientSize.Width - P - Ui.S(150), Ui.S(647), Ui.S(42), null), zp = Add("+", 0, ClientSize.Width - P - Ui.S(42), Ui.S(647), Ui.S(42), null); zm.Height = zp.Height = Ui.S(34); zm.Click += delegate { zoom = Math.Max(60, zoom - 5); Invalidate(); }; zp.Click += delegate { zoom = Math.Min(130, zoom + 5); Invalidate(); };
+            Add("Đóng", 0, ClientSize.Width - P - Ui.S(110), Ui.S(778), Ui.S(110), delegate { Close(); });
+            Add("Lưu cài đặt", 1, ClientSize.Width - P - Ui.S(270), Ui.S(778), Ui.S(148), delegate
             {
                 k1.Stop(); k2.Stop(); List<Combo> keys = new List<Combo>(); if (!k1.Key.Empty) keys.Add(k1.Key); if (!k2.Key.Empty && !k2.Key.Same(k1.Key)) keys.Add(k2.Key);
                 if (keys.Count == 0) { bad = true; hint = "Cần ít nhất một phím để mở app."; Invalidate(); return; }
                 List<string> old = new List<string>(Config.Roots); Config.Roots.Clear(); foreach (string r in roots.Box.Lines) Config.AddRoot(r);
                 if (Config.Roots.Count == 0) { Config.Roots.AddRange(old); roots.Box.Lines = old.ToArray(); roots.Box.Focus(); return; }
                 Config.Keys = keys; Config.Saved.Clear(); foreach (string r in saved.Box.Lines) Config.AddSaved(r); Config.OpenAfter = open.On; Config.Dark = dark.On; Config.Zoom = zoom; Config.SelfUpdate = self.On;
-                try { Config.Save(); AutoStart.On = auto.On; } catch (Exception ex) { MessageBox.Show(this, "Chưa lưu được: " + ex.Message, Text); return; }
+                try { Config.Save(); AutoStart.Set(auto.On, Application.ExecutablePath); } catch (Exception ex) { MessageBox.Show(this, "Chưa lưu được: " + ex.Message, Text); return; }
                 Changed = true; Close();
             });
-            Btn nw = Add("Tìm bản mới", 0, P, Ui.S(730), Ui.S(130), null); nw.Click += delegate { up.Check(true); Close(); };
+            Btn nw = Add("Tìm bản mới", 0, P, Ui.S(778), Ui.S(130), null); nw.Click += delegate { up.Check(true); Close(); };
             Shown += delegate { roots.Box.Select(0, 0); saved.Box.Select(0, 0); ActiveControl = null; };
-            b1.Click += delegate { string s = null; foreach (string r in roots.Box.Lines) { string c = Config.CleanPath(r); if (c.StartsWith("\\\\")) { s = Config.ServerOf(c); break; } } using (LoginForm f = new LoginForm(s ?? "\\\\")) if (f.ShowDialog(this) == DialogResult.OK) Changed = true; };
+            b1.Click += delegate { string s = null; foreach (string r in roots.Box.Lines) { string c = Config.CleanPath(r); if (c.StartsWith("\\\\")) { s = Config.ServerOf(c); break; } } using (LoginForm f = new LoginForm(s ?? "\\\\")) if (f.ShowDialog(this) == DialogResult.OK) Changed = true; Tell(); };
             b2.Click += delegate { index.Refresh(true); b2.Text = "Đang quét…"; b2.Enabled = false; };
+        }
+
+        // Đã lưu mật khẩu cho server nào.
+        string pwd = ""; Color pwc;
+        void Tell()
+        {
+            List<string> yes = new List<string>(), no = new List<string>(); string bad1 = null; foreach (string s in LoginForm.Servers()) { string n = s.Trim('\\'); if (Login.Wrong(s)) bad1 = n; (Login.Saved(s) ? yes : no).Add(n); } pwc = Ui.Muted;
+            if (bad1 != null) { pwd = "Mật khẩu đã lưu cho " + bad1 + " không còn đúng, bấm nút trên để nhập lại."; pwc = Ui.Red; }
+            else if (yes.Count > 0) { pwd = "Đã lưu mật khẩu cho " + string.Join(", ", yes.ToArray()) + ", mở app là tự đăng nhập." + (no.Count > 0 ? " Chưa lưu: " + string.Join(", ", no.ToArray()) + "." : ""); pwc = no.Count > 0 ? Ui.OrangeText : Ui.Green; }
+            else pwd = no.Count == 0 ? "" : "Chưa lưu mật khẩu. Lưu một lần thì lần sau mở app là tự đăng nhập."; Invalidate();
         }
 
         // Dòng nhắc dưới hai ô phím.
@@ -225,10 +234,10 @@ namespace TimDon
         protected override void Draw(Graphics g)
         {
             Cap(g, "Phím mở nhanh", "bấm vào ô rồi nhấn phím muốn dùng", Ui.S(64)); Ui.T(g, hint, 600, 12.5f, bad ? Ui.Red : Ui.OrangeText, new Rectangle(P, Ui.S(143), ClientSize.Width - 2 * P, Ui.S(24)), Ui.L);
-            Cap(g, "Server và folder gốc", "mỗi dòng một đường dẫn, có thêm DATA mới thì app tự thấy", Ui.S(182)); Cap(g, "Nơi hay lưu", "mỗi dòng một đường dẫn", Ui.S(342));
-            Ui.T(g, "Cỡ chữ", 600, 14, Ui.Text, new Rectangle(P, Ui.S(602), Ui.S(200), Ui.S(36)), Ui.L); Ui.T(g, zoom + "%", 700, 14, Ui.Text, new Rectangle(ClientSize.Width - P - Ui.S(106), Ui.S(602), Ui.S(62), Ui.S(36)), Ui.C); int cw = Ui.W("Cỡ chữ", 600, 14); Ui.T(g, "hoặc giữ Ctrl rồi lăn chuột trong cửa sổ", 500, 12.5f, Ui.Muted, new Rectangle(P + cw + Ui.S(12), Ui.S(602), Ui.S(300), Ui.S(36)), Ui.L);
-            Ui.T(g, "Bản " + Updater.Show(Updater.Mine), 600, 12.5f, Ui.Muted, new Rectangle(P + Ui.S(142), Ui.S(730), Ui.S(100), Ui.S(40)), Ui.L);
-            using (Pen p = new Pen(Ui.Line)) { g.DrawLine(p, P, Ui.S(174), ClientSize.Width - P, Ui.S(174)); g.DrawLine(p, P, Ui.S(334), ClientSize.Width - P, Ui.S(334)); for (int i = 0; i < 4; i++) g.DrawLine(p, P, Ui.S(510 + i * 44), ClientSize.Width - P, Ui.S(510 + i * 44)); }
+            Cap(g, "Server và folder gốc", "mỗi dòng một đường dẫn, có thêm DATA mới thì app tự thấy", Ui.S(182)); Cap(g, "Nơi hay lưu", "hiện khi bấm chuột phải vào file, mỗi dòng một đường dẫn", Ui.S(374)); Ui.T(g, pwd, 600, 12.5f, pwc, new Rectangle(P, Ui.S(331), ClientSize.Width - 2 * P, Ui.S(24)), Ui.L);
+            Ui.T(g, "Cỡ chữ", 600, 14, Ui.Text, new Rectangle(P, Ui.S(646), Ui.S(200), Ui.S(36)), Ui.L); Ui.T(g, zoom + "%", 700, 14, Ui.Text, new Rectangle(ClientSize.Width - P - Ui.S(106), Ui.S(646), Ui.S(62), Ui.S(36)), Ui.C); int cw = Ui.W("Cỡ chữ", 600, 14); Ui.T(g, "hoặc giữ Ctrl rồi lăn chuột trong cửa sổ", 500, 12.5f, Ui.Muted, new Rectangle(P + cw + Ui.S(12), Ui.S(646), Ui.S(300), Ui.S(36)), Ui.L);
+            Ui.T(g, "Bản " + Updater.Show(Updater.Mine), 600, 12.5f, Ui.Muted, new Rectangle(P + Ui.S(142), Ui.S(778), Ui.S(100), Ui.S(40)), Ui.L);
+            using (Pen p = new Pen(Ui.Line)) { g.DrawLine(p, P, Ui.S(174), ClientSize.Width - P, Ui.S(174)); g.DrawLine(p, P, Ui.S(365), ClientSize.Width - P, Ui.S(365)); foreach (int q in new int[] { 541, 597, 642, 686 }) g.DrawLine(p, P, Ui.S(q), ClientSize.Width - P, Ui.S(q)); }
         }
         protected override bool ProcessCmdKey(ref Message m, Keys k) { if (k == Keys.Escape && (k1.Asking || k2.Asking)) { k1.Stop(); k2.Stop(); return true; } return base.ProcessCmdKey(ref m, k); }
         protected new Btn Add(string t, int kind, int x, int y, int w, Action a) { return base.Add(t, kind, x, y, w, a ?? delegate { }); }
@@ -236,33 +245,39 @@ namespace TimDon
 
     class LoginForm : Dlg
     {
-        string err = "";
-        public LoginForm(string server) : base("Đăng nhập server", "Nhập một lần cho mỗi máy. Windows giữ mật khẩu, app không lưu lại.", 480, 440)
+        string err = ""; int good; public string Said = "";
+        public static List<string> Servers() { List<string> l = new List<string>(); foreach (string r in Config.Roots) { string s = Config.ServerOf(r); if (s.StartsWith("\\\\") && !l.Exists(delegate(string k) { return string.Equals(k, s, StringComparison.OrdinalIgnoreCase); })) l.Add(s); } return l; }
+        static string Names(List<string> l) { List<string> n = new List<string>(); foreach (string s in l) n.Add(s.Trim('\\')); return string.Join(", ", n.ToArray()); }
+        public LoginForm(string server) : base("Lưu mật khẩu server", "Nhập một lần, từ sau mở app là tự đăng nhập. Mật khẩu do Windows giữ và mã hóa trên máy này, app không ghi ra file.", 500, 486)
         {
-            server = Config.ServerOf(server); int lx = P + Ui.S(130), fw = ClientSize.Width - P - lx;
-            List<string> known = new List<string>(); foreach (string r in Config.Roots) { string s = Config.ServerOf(r); if (s.StartsWith("\\\\") && !known.Exists(delegate(string k) { return string.Equals(k, s, StringComparison.OrdinalIgnoreCase); })) known.Add(s); }
+            server = Config.ServerOf(server); int lx = P + Ui.S(130), fw = ClientSize.Width - P - lx, w = ClientSize.Width - 2 * P; List<string> known = Servers();
             Field sv = new Field(server, false), us = new Field(Config.User, false), pw = new Field("", false); pw.Box.UseSystemPasswordChar = true; Field[] f = { sv, us, pw };
-            for (int i = 0; i < 3; i++) { f[i].SetBounds(lx, Ui.S(104 + i * 52), fw, Ui.S(42)); f[i].TabIndex = i; Controls.Add(f[i]); }
-            Toggle all = new Toggle("Dùng cho mọi server trong danh sách", null, known.Count > 1); all.SetBounds(P, Ui.S(264), ClientSize.Width - 2 * P, Ui.S(34)); all.TabIndex = 3; Controls.Add(all);
-            Btn no = Add("Bỏ qua", 0, ClientSize.Width - P - Ui.S(110), Ui.S(374), Ui.S(110), delegate { DialogResult = DialogResult.Cancel; });
-            Btn ok = Add("Đăng nhập", 1, ClientSize.Width - P - Ui.S(260), Ui.S(374), Ui.S(138), delegate
+            for (int i = 0; i < 3; i++) { f[i].SetBounds(lx, Ui.S(110 + i * 52), fw, Ui.S(42)); f[i].TabIndex = i; Controls.Add(f[i]); }
+            Toggle all = new Toggle("Dùng cho mọi server trong danh sách", null, known.Count > 1); all.SetBounds(P, Ui.S(270), w, Ui.S(34)); all.TabIndex = 3; Controls.Add(all);
+            Toggle keep = new Toggle("Lưu mật khẩu, lần sau tự đăng nhập", null, true); keep.SetBounds(P, Ui.S(308), w, Ui.S(34)); keep.TabIndex = 4; Controls.Add(keep);
+            Btn no = Add("Bỏ qua", 0, ClientSize.Width - P - Ui.S(100), Ui.S(420), Ui.S(100), delegate { DialogResult = good > 0 ? DialogResult.OK : DialogResult.Cancel; }), ok = null;
+            ok = Add("Lưu và đăng nhập", 1, ClientSize.Width - P - Ui.S(286), Ui.S(420), Ui.S(174), delegate
             {
-                List<string> targets = new List<string>(); targets.Add(Config.ServerOf(Config.CleanPath(sv.Box.Text))); if (all.On) foreach (string s in known) if (!targets.Exists(delegate(string k) { return string.Equals(k, s, StringComparison.OrdinalIgnoreCase); })) targets.Add(s);
-                Cursor = Cursors.WaitCursor; err = ""; int good = 0;
-                foreach (string s in targets)
+                if (us.Box.Text.Trim().Length == 0 || pw.Box.TextLength == 0) { err = "Nhập tên đăng nhập và mật khẩu trước đã."; Invalidate(); (us.Box.Text.Trim().Length == 0 ? us : pw).Box.Focus(); return; }
+                List<string> to = new List<string>(), saved = new List<string>(); to.Add(Config.ServerOf(Config.CleanPath(sv.Box.Text))); if (all.On) foreach (string s in known) if (!to.Exists(delegate(string k) { return string.Equals(k, s, StringComparison.OrdinalIgnoreCase); })) to.Add(s);
+                Cursor = Cursors.WaitCursor; err = ""; good = 0; bool locked = false, unsure = false;
+                foreach (string s in to)
                 {
-                    string name; int rc = Native.Connect(s, us.Box.Text.Trim(), pw.Box.Text, out name);
-                    if (rc == 0) { good++; if (!Native.SaveLogin(s, name, pw.Box.Text)) err += s.Trim('\\') + ": vào được nhưng Windows không cho lưu mật khẩu.\n"; } else err += s.Trim('\\') + ": " + Native.Explain(rc) + "\n";
+                    string name; bool sure; int rc = Login.Try(s, us.Box.Text.Trim(), pw.Box.Text, out name, out sure); if (rc == 0 && !sure) unsure = true; if (rc != 0) { err += s.Trim('\\') + ": " + Native.Explain(rc) + "\n"; continue; }
+                    good++; if (!keep.On) Login.Forget(s); else if (Login.Save(s, name, pw.Box.Text)) saved.Add(s); else { locked = true; err += s.Trim('\\') + ": vào được, nhưng Windows trên máy này không cho lưu mật khẩu.\n"; }
                 }
-                Cursor = Cursors.Default; Invalidate();
-                if (good > 0 && Config.User.Length == 0) { Config.User = us.Box.Text.Trim(); Config.TrySave(); } if (good > 0 && (good == targets.Count || targets.Count > 1)) DialogResult = DialogResult.OK; else { pw.Box.Focus(); pw.Box.SelectAll(); }
+                Cursor = Cursors.Default; Invalidate(); if (good > 0) { Config.User = us.Box.Text.Trim(); Config.TrySave(); } if (saved.Count > 0) Said = "Đã lưu mật khẩu cho " + Names(saved) + (unsure ? ". Máy đang nối sẵn nên chưa thử được mật khẩu, lần sau sai thì app sẽ báo." : ". Lần sau mở app là tự đăng nhập.");
+                if (good > 0 && !locked && (good == to.Count || to.Count > 1)) DialogResult = DialogResult.OK; else if (locked) no.Text = "Đóng"; else { pw.Box.Focus(); pw.Box.SelectAll(); }
             });
-            ok.TabIndex = 4; no.TabIndex = 5; AcceptButton = ok; Shown += delegate { if (us.Box.TextLength == 0) us.Box.Focus(); else pw.Box.Focus(); };
+            keep.Changed += delegate { ok.Text = keep.On ? "Lưu và đăng nhập" : "Đăng nhập"; };
+            List<string> has = known.FindAll(Login.Saved); if (has.Count > 0) { Btn fg = null; fg = Add("Quên mật khẩu", 0, P, Ui.S(420), Ui.S(136), delegate { foreach (string s in has) Login.Forget(s); fg.Visible = false; err = "Đã xóa mật khẩu lưu cho " + Names(has) + "."; Invalidate(); }); fg.TabIndex = 7; }
+            foreach (string s in known) if (Login.Wrong(s)) { err = "Mật khẩu đã lưu cho " + s.Trim('\\') + " không còn đúng. Nhập mật khẩu mới."; break; }
+            ok.TabIndex = 5; no.TabIndex = 6; AcceptButton = ok; Shown += delegate { if (us.Box.TextLength == 0) us.Box.Focus(); else pw.Box.Focus(); };
         }
         protected override void Draw(Graphics g)
         {
-            string[] c = { "Server", "Tên đăng nhập", "Mật khẩu" }; for (int i = 0; i < 3; i++) Ui.T(g, c[i], 600, 14, Ui.Text, new Rectangle(P, Ui.S(104 + i * 52), Ui.S(126), Ui.S(42)), Ui.L);
-            if (err.Length > 0) Ui.Para(g, err, 600, 13, Ui.Red, new Rectangle(P, Ui.S(308), ClientSize.Width - 2 * P, Ui.S(58)), false);
+            string[] c = { "Server", "Tên đăng nhập", "Mật khẩu" }; for (int i = 0; i < 3; i++) Ui.T(g, c[i], 600, 14, Ui.Text, new Rectangle(P, Ui.S(110 + i * 52), Ui.S(126), Ui.S(42)), Ui.L);
+            if (err.Length > 0) Ui.Para(g, err, 600, 13, err.StartsWith("Đã xóa") ? Ui.Muted : Ui.Red, new Rectangle(P, Ui.S(350), ClientSize.Width - 2 * P, Ui.S(62)), false);
         }
     }
 
@@ -291,16 +306,6 @@ namespace TimDon
                 if (on) Ui.Fill(g, r, 10, Ui.Blue); else if (hot == i) Ui.Fill(g, r, 10, Ui.BlueSoft); if (now && !on) Ui.Stroke(g, r, 10, Ui.Orange, 1.6f * Ui.K);
                 Ui.T(g, d.Day.ToString(), inM ? 600 : 500, 14, on ? Color.White : inM ? Ui.Text : Ui.DisabledText, r, Ui.C);
             }
-        }
-    }
-
-    static class AutoStart
-    {
-        const string KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        public static bool On
-        {
-            get { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(KEY)) return k != null && k.GetValue("TimDon") != null; }
-            set { using (RegistryKey k = Registry.CurrentUser.CreateSubKey(KEY)) if (value) k.SetValue("TimDon", "\"" + Application.ExecutablePath + "\" /an"); else k.DeleteValue("TimDon", false); }
         }
     }
 }

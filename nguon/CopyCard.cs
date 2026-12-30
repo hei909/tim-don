@@ -1,4 +1,4 @@
-// Khung copy về máy, các việc copy đang chạy, copy và dán qua Windows.
+// Các việc copy đang chạy, copy và dán qua Windows.
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -19,58 +19,10 @@ namespace TimDon
             if (Same(p, Desktop)) return "Desktop"; string s = p.TrimEnd('\\'); int k = s.LastIndexOf('\\'); return k < 0 || k == s.Length - 1 ? s : s.Substring(k + 1);
         }
 
-        void Big(Graphics g, Rectangle r, string id, string icon, string text, Color bg, Color hover, Color fg, bool ok, string t, Action a)
-        {
-            Ui.Fill(g, r, 8, !ok ? Ui.Chip : On(id) ? hover : bg); if (ok && pressed == id) Ui.Fill(g, r, 8, Color.FromArgb(46, 0, 0, 0)); if (!ok) fg = Ui.DisabledText;
-            int tw = Ui.W(text, 600, 17.4f), iw = icon == null ? 0 : Ui.S(32), x = Math.Max(r.X + Ui.S(6), r.X + (r.Width - tw - iw) / 2); if (icon != null) Ui.Icon(g, icon, x, r.Y + (r.Height - Ui.S(23)) / 2f, Ui.S(23), fg, 2f); Ui.T(g, text, 600, 17.4f, fg, new Rectangle(x + iw, r.Y, r.Right - x - iw - Ui.S(3), r.Height), Ui.L); if (ok) Zone(r, id, t, a);
-        }
-
         // Đang lấy cái gì: mục đã chọn, hoặc cả folder khi không chọn gì.
         string What()
         {
             if (cwd.Length == 0) return ""; List<FsItem> t = Ticked(); if (t.Count == 1) return (t[0].IsDir ? "folder " : "") + Txt.Compose(t[0].Name); if (t.Count > 1) return t.Count + " mục đã chọn"; return Wide(cwd) ? "" : "cả folder " + Label(cwd);
-        }
-
-        void PaintCopy(Graphics g)
-        {
-            int x = cCopy.X + Ui.S(16), w = cCopy.Width - Ui.S(32), y = cCopy.Y + Ui.S(12), lh = Ui.S(36); bool any = cwd.Length > 0 && loadError == null; string to = Config.Dest;
-            if (Busy()) PaintJob(g, x, y, w);
-            else
-            {
-                string head = "Copy về máy", what = any ? What() : ""; int hw = Ui.W(head, 600, 18f), cx = x + hw + Ui.S(10); Ui.T(g, head, 600, 18f, Ui.Text, new Rectangle(x, y, hw + Ui.S(4), lh), Ui.L);
-                string st = "Mở folder khi xong"; int stw = Ui.W(st, 400, 16.2f); Rectangle sw = new Rectangle(x + w - Ui.S(44), y + Ui.S(6), Ui.S(44), Ui.S(24)); Ui.Switch(g, sw, Config.OpenAfter, Ui.Dark ? Color.FromArgb(84, 94, 105) : Color.FromArgb(168, 177, 185)); int sx = sw.X - stw - Ui.S(9); Ui.T(g, st, 400, 16.2f, Ui.Muted, new Rectangle(sx, y, stw + Ui.S(3), lh), Ui.L);
-                Zone(new Rectangle(sx, y, stw + Ui.S(54), lh), "openafter", null, delegate { Config.OpenAfter = !Config.OpenAfter; Config.TrySave(); Dirty(Part.Copy); });
-                int ww = Math.Min(Ui.W(what, 500, 17.4f) + Ui.S(4), Math.Max(Ui.S(120), (sx - cx) * 45 / 100)); if (what.Length > 0) { Ui.T(g, what, 500, 17.4f, Ui.OrangeText, new Rectangle(cx, y, ww, lh), Ui.L); cx += ww; } Places(g, cx + Ui.S(18), y, sx - Ui.S(16), lh, to);
-            }
-            y += Ui.S(46); int bh = Ui.S(48), dw = Ui.S(w > Ui.S(760) ? 206 : 132), sv = Ui.S(w > Ui.S(760) ? 166 : 100), ck = Ui.S(84), gap = Ui.S(8); bool dark = Ui.Dark;
-            Big(g, new Rectangle(x, y, dw, bh), "desk", "monitor", w > Ui.S(760) ? "Copy ra Desktop" : "Desktop", Ui.Blue, Ui.BlueHover, Color.White, any, "Copy ra Desktop (Ctrl + D)", delegate { CopyTo(Desktop, "Desktop"); });
-            rDest = new Rectangle(x + dw + gap, y, w - dw - sv - 2 * gap, bh); Ui.Fill(g, rDest, 8, Ui.Input); Ui.Stroke(g, rDest, 8, dest.Focused ? Ui.Accent : Ui.Border, dest.Focused ? 1.8f * Ui.K : 1); Ui.Icon(g, "folder", rDest.X + Ui.S(10), rDest.Y + (bh - Ui.S(22)) / 2f, Ui.S(22), Ui.Muted, 1.8f);
-            Rectangle pk = new Rectangle(rDest.Right - ck - Ui.S(4), rDest.Y + Ui.S(4), ck, bh - Ui.S(8)); Ui.Fill(g, pk, 6, On("pick") ? Ui.BtnHover : Ui.Chip); Ui.T(g, "Chọn…", 500, 16.8f, Ui.Text, pk, Ui.C); Zone(pk, "pick", "Chọn nơi lưu trên máy hoặc trên server", PickDest);
-            Rectangle tb = new Rectangle(rDest.X + Ui.S(41), rDest.Y + (bh - LineH(dest)) / 2, pk.X - rDest.X - Ui.S(48), LineH(dest)); if (dest.Bounds != tb) dest.Bounds = tb;
-            Big(g, new Rectangle(x + w - sv, y, sv, bh), "save", "save", w > Ui.S(760) ? "Lưu vào đây" : "Lưu", Ui.OrangeBtn, Ui.OrangeBtnHover, Color.White, any, to.Length > 2 ? "Copy vào " + to + "  (Ctrl + S)" : "Chọn nơi lưu rồi copy luôn", SaveHere);
-        }
-
-        // Nơi hay lưu: bấm một cái là chọn lại.
-        void Places(Graphics g, int x, int y, int right, int h, string to)
-        {
-            bool isSaved = Config.Saved.Exists(delegate(string s) { return Same(s, to); }); if (right - x < Ui.S(70)) return;
-            if (to.Length > 2 && !isSaved)
-            {
-                string t = "Ghi nhớ nơi này"; int tw = Ui.W(t, 500, 16f) + Ui.S(35); if (tw > right - x) return; Rectangle r = new Rectangle(right - tw, y, tw, h); if (On("pin")) Ui.Fill(g, r, 7, Ui.BtnHover); Ui.Icon(g, "star", r.X + Ui.S(5), r.Y + (h - Ui.S(19)) / 2f, Ui.S(19), Ui.Orange, 1.9f); Ui.T(g, t, 500, 16f, Ui.Text, new Rectangle(r.X + Ui.S(29), r.Y, r.Width - Ui.S(29), h), Ui.L);
-                Zone(r, "pin", "Lần sau chỉ cần bấm một cái là chọn lại nơi này", delegate { if (Config.AddSaved(Config.Dest)) { Config.TrySave(); Toast("Đã ghi nhớ " + PlaceName(Config.Dest), null, null, false); } Dirty(Part.Copy); }); right = r.X - Ui.S(6);
-            }
-            // xếp từ phải sang cho gọn mép, thiếu chỗ thì gom vào nút +n
-            List<int> ws = new List<int>(); int total = 0, show = 0; for (int i = 0; i < Config.Saved.Count; i++) { bool on = Same(Config.Saved[i], to); int cw = Math.Min(Ui.W(PlaceName(Config.Saved[i]), 500, 16f), Ui.S(160)) + Ui.S(37) + (on ? Ui.S(18) : 0); ws.Add(cw); }
-            for (int i = 0; i < ws.Count; i++) { int need = total + ws[i] + Ui.S(6) + (i < ws.Count - 1 ? Ui.S(48) : 0); if (need > right - x) break; total += ws[i] + Ui.S(6); show++; }
-            int hx = right - total - (show < ws.Count ? Ui.S(46) : 0) + Ui.S(6);
-            for (int i = 0; i < show; i++)
-            {
-                string p = Config.Saved[i]; bool on = Same(p, to); Rectangle r = new Rectangle(hx, y + Ui.S(1), ws[i], h - Ui.S(2)); string id = "sv" + i; Ui.Fill(g, r, 7, on ? Ui.BlueSoft : On(id) ? Ui.BtnHover : Ui.Chip); Ui.Icon(g, "star-on", r.X + Ui.S(7), r.Y + (r.Height - Ui.S(16)) / 2f, Ui.S(16), Ui.Orange);
-                Ui.T(g, PlaceName(p), 500, 16f, on ? Ui.Accent : Ui.Text, new Rectangle(r.X + Ui.S(28), r.Y, r.Width - Ui.S(32) - (on ? Ui.S(18) : 0), r.Height), Ui.L); string pp = p; Zone(r, id, p, delegate { SetDest(pp); });
-                if (on) { Rectangle xr = new Rectangle(r.Right - Ui.S(22), r.Y, Ui.S(20), r.Height); Ui.Icon(g, "x", xr.X + Ui.S(4), xr.Y + (xr.Height - Ui.S(12)) / 2f, Ui.S(12), On("unpin") ? Ui.Red : Ui.Muted, 2.4f); Zone(xr, "unpin", "Bỏ khỏi nơi hay lưu", delegate { Config.Saved.Remove(pp); Config.TrySave(); Dirty(Part.Copy); }); }
-                hx += ws[i] + Ui.S(6);
-            }
-            if (show < ws.Count) { Rectangle r = new Rectangle(hx, y + Ui.S(1), Ui.S(40), h - Ui.S(2)); Ui.Fill(g, r, 7, On("moresaved") ? Ui.BtnHover : Ui.Chip); Ui.T(g, "+" + (ws.Count - show), 500, 16f, Ui.Text, r, Ui.C); Zone(r, "moresaved", "Xem hết nơi hay lưu", SavedMenu); }
         }
 
         // Copy xong dưới 1/4 giây thì khỏi hiện thanh chạy cho đỡ nháy.
@@ -109,10 +61,9 @@ namespace TimDon
             foreach (FsItem i in t) if (Same(dir, Up(i.Path) ?? "")) { Toast("Đây chính là chỗ đang chứa file, chọn nơi khác nhé.", null, null, true); return; } else if (i.IsDir && Indexer.Under(dir, i.Path)) { Toast("Nơi lưu đang nằm trong chính folder này, chọn nơi khác nhé.", null, null, true); return; }
             if (Cur() != null) Remember(Cur()); Begin(new CopyJob { DestDir = dir.TrimEnd('\\'), DestName = name, OpenAfter = Config.OpenAfter, Items = t, Title = t.Count == 1 ? Txt.Compose(t[0].Name) : t.Count + " mục" });
         }
-        void SaveHere() { if (Config.Dest.Length < 2) PickDest(); if (Config.Dest.Length > 1) CopyTo(Config.Dest, PlaceName(Config.Dest)); }
-        void PickDest() { string p = Pick("Chọn nơi lưu", Config.Dest.Length > 2 ? Config.Dest : Desktop); if (p != null) SetDest(p); }
-        void SetDest(string p) { Config.Dest = Config.CleanPath(p); filling = true; dest.Text = Config.Dest; dest.SelectionStart = dest.TextLength; filling = false; Config.TrySave(); Dirty(Part.Copy); }
-        void SavedMenu() { ContextMenuStrip m = MenuLook.New(); foreach (string p in Config.Saved) { string q = p; MenuLook.Add(m, q, Same(q, Config.Dest), delegate { SetDest(q); }); } Drop(m, "moresaved"); }
+        // Copy tới nơi khác: chọn folder rồi copy luôn, lần sau mở sẵn nơi vừa chọn.
+        void SaveHere() { if (cwd.Length == 0) return; string p = Pick("Copy " + What() + " tới đâu?", Config.Dest.Length > 2 ? Config.Dest : Desktop); if (p == null) return; Config.Dest = Config.CleanPath(p); Config.TrySave(); CopyTo(Config.Dest, PlaceName(Config.Dest)); }
+        void CopyMenu(ContextMenuStrip m) { MenuLook.Add(m, "Copy ra Desktop (Ctrl + D)", false, delegate { CopyTo(Desktop, "Desktop"); }); foreach (string p in Config.Saved) { string q = p; MenuLook.Add(m, "Copy vào " + PlaceName(q), false, delegate { CopyTo(q, PlaceName(q)); }); } MenuLook.Add(m, "Copy tới… (Ctrl + S)", false, SaveHere); }
 
         void AddFiles(string[] paths, string to) { if (Cur() != null && Cur().IsDir && Indexer.Under(to, Cur().Path)) Remember(Cur()); Begin(new CopyJob { Upload = true, DestDir = to, DestName = Label(to), Paths = paths, Title = paths.Length == 1 ? Txt.Compose(PlaceName(paths[0])) : paths.Length + " mục" }); }
         void PickAdd()

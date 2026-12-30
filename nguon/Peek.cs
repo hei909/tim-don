@@ -16,7 +16,7 @@ using Microsoft.Win32.SafeHandles;
 namespace TimDon
 {
     // Một lần xem: có hình, hoặc có chữ, hoặc lý do không xem được.
-    class Shot { public string Path, Text, Info = "", Error; public Bitmap Image; public int Page, Pages; public bool TooBig; public float Scale = 1; }
+    class Shot { public string Path, Text, Info = "", Error; public Bitmap Image; public int Page, Pages; public bool TooBig; public float Scale = 1; public readonly List<string[]> Facts = new List<string[]>(), More = new List<string[]>(); public void Fact(string a, string b) { Facts.Add(new string[] { a, b }); } }      // Facts: kích thước, số trang, hệ màu…; More: mục phụ
 
     static class Peek
     {
@@ -48,8 +48,9 @@ namespace TimDon
                 byte[] head = new byte[1024]; int n = fs.Read(head, 0, head.Length); fs.Position = 0; if (stop()) return;
                 if (IndexOf(head, n, "%PDF-") >= 0) { Pdf(fs, f.Size, s, page, w, h, stop); return; }
                 if (n > 26 && head[0] == '8' && head[1] == 'B' && head[2] == 'P' && head[3] == 'S') { if (Psd.Read(fs, s, w, h, stop)) return; }
-                else if (n > 32 && head[0] == 0xC5 && head[1] == 0xD0 && head[2] == 0xD3 && head[3] == 0xC6) { int at = BitConverter.ToInt32(head, 20), len = BitConverter.ToInt32(head, 24); if (at > 0 && len > 0 && len < 100000000) { byte[] b = new byte[len]; fs.Position = at; Full(fs, b); Picture(new MemoryStream(b), s, w, h, stop); s.Info = "Ảnh xem trước nằm trong file EPS"; return; } }
-                else if (Pic(e)) { if (f.Size > EASY && !force) { s.TooBig = true; return; } Picture(fs, s, w, h, stop); return; }
+                else if (n > 32 && head[0] == 0xC5 && head[1] == 0xD0 && head[2] == 0xD3 && head[3] == 0xC6) { int at = BitConverter.ToInt32(head, 20), len = BitConverter.ToInt32(head, 24); if (at > 0 && len > 0 && len < 100000000) { byte[] b = new byte[len]; fs.Position = at; Full(fs, b); Picture(new MemoryStream(b), s, w, h, stop); s.Info = "Ảnh xem trước nằm trong file EPS"; s.Facts.Clear(); Eps(fs, BitConverter.ToInt32(head, 4), s); return; } }
+                else if (IndexOf(head, n, "%!PS") >= 0) Eps(fs, 0, s);
+                else if (Pic(e)) { if (f.Size > EASY && !force) { s.TooBig = true; Picture(fs, s, 0, 0, stop); return; } Picture(fs, s, w, h, stop); return; }
                 else if (n > 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3) { if (Zipped(fs, e, s, w, h, stop)) return; }
             }
             if (stop()) return; Shell(f.Path, s, Math.Max(w, h));
@@ -58,6 +59,16 @@ namespace TimDon
         public static void Full(Stream s, byte[] b) { int at = 0, n; while (at < b.Length && (n = s.Read(b, at, b.Length - at)) > 0) at += n; if (at < b.Length) throw new EndOfStreamException(); }
         static int IndexOf(byte[] b, int n, string t) { for (int i = 0; i + t.Length <= n; i++) { int k = 0; while (k < t.Length && b[i + k] == t[k]) k++; if (k == t.Length) return i; } return -1; }
         static string Mm(double pt) { return Math.Round(pt * 25.4 / 72).ToString(); }
+        // Số mm có một số lẻ khi cần: 210, 89,5
+        static string Dec(double mm) { return Math.Round(mm, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ','); }
+        public static string Mms(double a, double b) { return Dec(a) + " × " + Dec(b) + " mm"; }
+        // EPS, AI không kèm PDF: khổ nằm ở dòng BoundingBox đầu file.
+        static void Eps(FileStream fs, long at, Shot s)
+        {
+            byte[] b = new byte[(int)Math.Min(65536, Math.Max(0, fs.Length - at))]; fs.Position = at; Full(fs, b); string t = Encoding.ASCII.GetString(b); System.Text.RegularExpressions.Match m = null;
+            foreach (string k in new string[] { "%%HiResBoundingBox:", "%%BoundingBox:" }) { m = System.Text.RegularExpressions.Regex.Match(t, k + @"\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)"); if (m.Success) break; } if (!m.Success) return; double[] v = new double[4]; for (int i = 0; i < 4; i++) if (!double.TryParse(m.Groups[i + 1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v[i])) return;
+            double w = (v[2] - v[0]) * 25.4 / 72, h = (v[3] - v[1]) * 25.4 / 72; if (w > 0.1 && h > 0.1) s.Fact("Kích thước", Mms(w, h)); fs.Position = 0;
+        }
 
         // ---------- PDF, AI ----------
         [StructLayout(LayoutKind.Sequential)] struct ACCESS { public uint Len; public IntPtr Get, Param; }
@@ -74,6 +85,9 @@ namespace TimDon
         [DllImport("pdfium.dll")] static extern double FPDF_GetPageHeight(IntPtr p);
         [DllImport("pdfium.dll")] static extern int FPDFPage_GetTrimBox(IntPtr p, out float l, out float b, out float r, out float t);
         [DllImport("pdfium.dll")] static extern int FPDFPage_GetRotation(IntPtr p);
+        [DllImport("pdfium.dll")] static extern int FPDF_GetFileVersion(IntPtr d, out int v);
+        [DllImport("pdfium.dll")] static extern uint FPDF_GetMetaText(IntPtr d, [MarshalAs(UnmanagedType.LPStr)] string tag, byte[] buf, uint n);
+        static string Meta(IntPtr d, string tag) { byte[] b = new byte[400]; uint n = FPDF_GetMetaText(d, tag, b, 400); return n < 4 || n > 400 ? "" : Encoding.Unicode.GetString(b, 0, (int)n - 2).Trim(); }
         [DllImport("pdfium.dll")] static extern IntPtr FPDFBitmap_CreateEx(int w, int h, int format, IntPtr scan0, int stride);
         [DllImport("pdfium.dll")] static extern void FPDFBitmap_FillRect(IntPtr b, int l, int t, int w, int h, uint color);
         [DllImport("pdfium.dll")] static extern void FPDFBitmap_Destroy(IntPtr b);
@@ -133,7 +147,8 @@ namespace TimDon
                     try
                     {
                         double pw = FPDF_GetPageWidth(p), ph = FPDF_GetPageHeight(p); if (pw < 1 || ph < 1) { s.Error = "Trang này không có khổ."; return; }
-                        s.Info = Mm(pw) + " × " + Mm(ph) + " mm"; float l, b, r, t; if (FPDFPage_GetTrimBox(p, out l, out b, out r, out t) != 0) { double tw = Math.Abs(r - l), th = Math.Abs(t - b); if (FPDFPage_GetRotation(p) % 2 == 1) { double q = tw; tw = th; th = q; } if (tw > 1 && (pw - tw > 2.9 || ph - th > 2.9)) s.Info += ", thành phẩm " + Mm(tw) + " × " + Mm(th) + " mm"; }
+                        s.Info = Mm(pw) + " × " + Mm(ph) + " mm"; float l, b, r, t; if (FPDFPage_GetTrimBox(p, out l, out b, out r, out t) != 0) { double tw = Math.Abs(r - l), th = Math.Abs(t - b); if (FPDFPage_GetRotation(p) % 2 == 1) { double q = tw; tw = th; th = q; } if (tw > 1 && (pw - tw > 2.9 || ph - th > 2.9)) { s.Info += ", thành phẩm " + Mm(tw) + " × " + Mm(th) + " mm"; s.Fact("Khổ thành phẩm", Mms(tw * 25.4 / 72, th * 25.4 / 72)); } }
+                        s.Fact(s.Facts.Count > 0 ? "Khổ trang" : "Kích thước", Mms(pw * 25.4 / 72, ph * 25.4 / 72)); s.Fact("Số trang", Ui.Num(s.Pages)); int ver; string mk = Meta(d, "Creator"); if (mk.Length == 0) mk = Meta(d, "Producer"); if (mk.Length > 0 && mk.IndexOf("anonymous", StringComparison.OrdinalIgnoreCase) < 0 && mk.IndexOf("unspecified") < 0) s.More.Add(new string[] { "Làm bằng", mk.Length > 40 ? mk.Substring(0, 39) + "…" : mk }); if (FPDF_GetFileVersion(d, out ver) != 0 && ver > 9) s.More.Add(new string[] { "Loại", "PDF " + ver / 10 + "." + ver % 10 });
                         double sc = Math.Min(w / pw, h / ph); int iw = Math.Max(1, (int)Math.Round(pw * sc)), ih = Math.Max(1, (int)Math.Round(ph * sc)); if (stop()) return;
                         Bitmap m = new Bitmap(iw, ih, PixelFormat.Format32bppRgb); BitmapData bd = m.LockBits(new Rectangle(0, 0, iw, ih), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
                         try { IntPtr x = FPDFBitmap_CreateEx(iw, ih, 3, bd.Scan0, bd.Stride); FPDFBitmap_FillRect(x, 0, 0, iw, ih, 0xFFFFFFFF); FPDF_RenderPageBitmap(x, p, 0, 0, iw, ih, 0, 1); FPDFBitmap_Destroy(x); } finally { m.UnlockBits(bd); }
@@ -146,11 +161,40 @@ namespace TimDon
         }
 
         // ---------- Ảnh ----------
+        // Hệ màu đọc thẳng từ đầu file, vì thư viện ảnh của Windows hay báo ảnh CMYK là RGB. Không chắc thì trả về null.
+        static string ColorOf(Stream f, Shot s)
+        {
+            try
+            {
+                f.Position = 0; byte[] h = new byte[32]; int n = f.Read(h, 0, 32); if (n < 30) return null;
+                if (h[0] == 0xFF && h[1] == 0xD8)
+                {
+                    long at = 2; byte[] m = new byte[10];
+                    for (int k = 0; k < 400; k++)
+                    {
+                        f.Position = at; if (f.Read(m, 0, 10) < 10 || m[0] != 0xFF) return null; int c = m[1]; if (c == 0xFF) { at++; continue; }
+                        if (c >= 0xC0 && c <= 0xCF && c != 0xC4 && c != 0xC8 && c != 0xCC) return m[9] == 4 ? "CMYK" : m[9] == 1 ? "Xám" : m[9] == 3 ? "RGB" : null; if (c == 0xDA || c == 0xD9) return null; at += 2 + (m[2] << 8 | m[3]);
+                    }
+                    return null;
+                }
+                if (h[0] == 0x89 && h[1] == 'P') return h[25] == 0 || h[25] == 4 ? "Xám" : h[25] == 3 ? "RGB (bảng màu)" : "RGB";
+                bool le = h[0] == 'I' && h[1] == 'I', be = h[0] == 'M' && h[1] == 'M'; if (!le && !be) return null; Func<byte[], int, int> u2 = delegate(byte[] b, int i) { return le ? b[i] | b[i + 1] << 8 : b[i] << 8 | b[i + 1]; };
+                if (u2(h, 2) != 42) return null; long ifd = le ? BitConverter.ToUInt32(h, 4) : (uint)(h[4] << 24 | h[5] << 16 | h[6] << 8 | h[7]); byte[] q = new byte[2]; f.Position = ifd; Full(f, q); int c0 = u2(q, 0); if (c0 > 2000) return null; byte[] t = new byte[c0 * 12]; Full(f, t); int ink = 1, ph = -1, W = 0, H = 0, unit = 2; long ra = 0; Func<byte[], int, long> u4 = delegate(byte[] b, int i) { return le ? BitConverter.ToUInt32(b, i) : (uint)(b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]); };
+                for (int i = 0; i < c0; i++) { int tag = u2(t, i * 12); if (tag == 262) ph = u2(t, i * 12 + 8); else if (tag == 332) ink = u2(t, i * 12 + 8); else if (tag == 256 || tag == 257) { int v = u2(t, i * 12 + 2) == 3 ? u2(t, i * 12 + 8) : (int)u4(t, i * 12 + 8); if (tag == 256) W = v; else H = v; } else if (tag == 296) unit = u2(t, i * 12 + 8); else if (tag == 282) ra = u4(t, i * 12 + 8); }
+                // Ghi sẵn khổ, phòng khi thư viện ảnh không mở được kiểu TIF này.
+                if (W > 0 && H > 0) { s.Fact("Kích thước", Ui.Num(W) + " × " + Ui.Num(H) + " px"); double dpi = 0; if (ra > 0) { byte[] rb = new byte[8]; f.Position = ra; Full(f, rb); double dv = u4(rb, 4); if (dv > 0) dpi = u4(rb, 0) / dv * (unit == 3 ? 2.54 : 1); } if (dpi > 1) { s.Fact("Khổ in", Mms(W / dpi * 25.4, H / dpi * 25.4)); s.Fact("Độ phân giải", Math.Round(dpi) + " dpi"); } }
+                return ph == 5 ? (ink == 1 ? "CMYK" : "Nhiều kênh mực") : ph == 2 || ph == 6 ? "RGB" : ph == 0 || ph == 1 ? "Xám" : ph == 3 ? "RGB (bảng màu)" : ph == 8 || ph == 9 ? "Lab" : null;
+            }
+            catch (Exception) { return null; }
+        }
         static void Picture(Stream fs, Shot s, int w, int h, Func<bool> stop)
         {
-            using (Image i = Image.FromStream(fs, false, false))
+            string color = ColorOf(fs, s); fs.Position = 0; Image im; try { im = Image.FromStream(fs, false, false); } catch (ArgumentException) { if (color != null) s.Fact("Hệ màu", color); throw; } s.Facts.Clear();
+            using (Image i = im)
             {
-                float dx = i.HorizontalResolution; s.Info = i.Width + " × " + i.Height + " px" + (dx > 100 ? "  ·  " + Math.Round(dx) + " dpi  ·  " + Math.Round(i.Width / dx * 25.4) + " × " + Math.Round(i.Height / dx * 25.4) + " mm" : "") + ((i.Flags & (int)ImageFlags.ColorSpaceCmyk) != 0 || (i.Flags & (int)ImageFlags.ColorSpaceYcck) != 0 ? "  ·  CMYK" : "");
+                float dx = i.HorizontalResolution; s.Info = i.Width + " × " + i.Height + " px" + (dx > 100 ? "  ·  " + Math.Round(dx) + " dpi  ·  " + Math.Round(i.Width / dx * 25.4) + " × " + Math.Round(i.Height / dx * 25.4) + " mm" : "") + (color == "CMYK" ? "  ·  CMYK" : "");
+                bool real = (i.Flags & (int)ImageFlags.HasRealDpi) != 0 && dx > 100; double dpi = real ? dx : 300, dpy = real && i.VerticalResolution > 1 ? i.VerticalResolution : dpi; s.Fact("Kích thước", Ui.Num(i.Width) + " × " + Ui.Num(i.Height) + " px"); s.Fact(real ? "Khổ in" : "Khổ in ở 300 dpi", Mms(i.Width / dpi * 25.4, i.Height / dpy * 25.4)); if (real) s.Fact("Độ phân giải", Math.Round(dx) + " dpi");
+                if (color != null) s.Fact("Hệ màu", color); if (w == 0) return;
                 int turn = 0; try { if (Array.IndexOf(i.PropertyIdList, 0x112) >= 0) turn = i.GetPropertyItem(0x112).Value[0]; } catch (Exception) { }
                 if (stop()) return; bool side = turn >= 5 && turn <= 8; s.Image = Shrink(i, side ? h : w, side ? w : h);
                 RotateFlipType rf = turn == 3 ? RotateFlipType.Rotate180FlipNone : turn == 6 ? RotateFlipType.Rotate90FlipNone : turn == 8 ? RotateFlipType.Rotate270FlipNone : RotateFlipType.RotateNoneFlipNone; if (rf != RotateFlipType.RotateNoneFlipNone) s.Image.RotateFlip(rf);
@@ -183,12 +227,18 @@ namespace TimDon
             Zip z = Zip.Read(fs); if (z == null) return false;
             {
                 ZipItem d;
-                if ((d = Find(z, "word/document.xml")) != null) { s.Text = Word(d); s.Info = "Chỉ hiện phần chữ"; return true; }
-                if ((d = Find(z, "xl/worksheets/sheet1.xml")) != null) { s.Text = Excel(z, d); s.Info = "Trang tính đầu tiên"; return true; }
+                if ((d = Find(z, "word/document.xml")) != null) { s.Text = Word(d); s.Info = "Chỉ hiện phần chữ"; try { WordFacts(z, d, s); } catch (Exception) { } return true; }
+                if ((d = Find(z, "xl/worksheets/sheet1.xml")) != null) { s.Text = Excel(z, d); s.Info = "Trang tính đầu tiên"; int sh = 0; foreach (ZipItem e in z.Items) if (e.Name.StartsWith("xl/worksheets/sheet", StringComparison.OrdinalIgnoreCase)) sh++; s.Fact("Số trang tính", Ui.Num(sh)); return true; }
                 foreach (string n in new string[] { "previews/page1.png", "previews/thumbnail.png", "metadata/thumbnails/page1.bmp", "metadata/thumbnails/thumbnail.bmp", "docProps/thumbnail.jpeg" })
-                    if ((d = Find(z, n)) != null && d.Length < 100000000) { MemoryStream m = new MemoryStream(); using (Stream q = d.Open()) q.CopyTo(m); m.Position = 0; Picture(m, s, w, h, stop); s.Info = "Ảnh xem trước nằm trong file"; return true; }
-                if (ext != "zip") return false; StringBuilder b = new StringBuilder(); int c = 0; foreach (ZipItem e in z.Items) if (c++ < 300) b.Append(e.Name).Append(e.Name.EndsWith("/") ? "" : "    " + Ui.Size(e.Length)).Append('\n'); s.Text = b.ToString(); s.Info = Ui.Num(z.Items.Count) + " mục trong file nén"; return true;
+                    if ((d = Find(z, n)) != null && d.Length < 100000000) { MemoryStream m = new MemoryStream(); using (Stream q = d.Open()) q.CopyTo(m); m.Position = 0; Picture(m, s, w, h, stop); s.Facts.Clear(); s.Info = "Ảnh xem trước nằm trong file"; return true; }
+                if (ext != "zip") return false; StringBuilder b = new StringBuilder(); int c = 0; foreach (ZipItem e in z.Items) if (c++ < 300) b.Append(e.Name).Append(e.Name.EndsWith("/") ? "" : "    " + Ui.Size(e.Length)).Append('\n'); s.Text = b.ToString(); s.Info = Ui.Num(z.Items.Count) + " mục trong file nén"; long un = 0; int fc = 0; foreach (ZipItem e in z.Items) if (!e.Name.EndsWith("/")) { un += e.Length; fc++; } s.Fact("Bên trong", Ui.Num(fc) + " file"); s.Fact("Khi giải nén", Ui.Size(un)); return true;
             }
+        }
+        static void WordFacts(Zip z, ZipItem d, Shot s)
+        {
+            XmlReaderSettings set = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+            using (Stream q = d.Open()) using (XmlReader r = XmlReader.Create(q, set)) while (r.Read()) if (r.NodeType == XmlNodeType.Element && r.LocalName == "pgSz") { int a, b; if (int.TryParse(r.GetAttribute("w", r.NamespaceURI), out a) && int.TryParse(r.GetAttribute("h", r.NamespaceURI), out b)) s.Fact("Khổ giấy", Math.Round(a / 1440.0 * 25.4) + " × " + Math.Round(b / 1440.0 * 25.4) + " mm"); break; }
+            ZipItem p = Find(z, "docProps/app.xml"); if (p != null) using (Stream q = p.Open()) using (XmlReader r = XmlReader.Create(q, set)) while (r.Read()) if (r.NodeType == XmlNodeType.Element && r.LocalName == "Pages") { int n; if (int.TryParse(r.ReadString(), out n) && n > 0) s.Fact("Số trang", Ui.Num(n)); break; }
         }
         static string Word(ZipItem d)
         {
@@ -268,6 +318,7 @@ namespace TimDon
             long rl = Num(fs, 4), rEnd = fs.Position + rl; double dpi = 0; while (fs.Position + 12 < rEnd) { Num(fs, 4); int id = (int)Num(fs, 2), nl = (int)Num(fs, 1); fs.Position += nl % 2 == 0 ? nl + 1 : nl; long z = Num(fs, 4); if (id == 1005) { dpi = Num(fs, 4) / 65536.0; break; } fs.Position += z + z % 2; } fs.Position = rEnd;
             long lay = Num(fs, big ? 8 : 4); fs.Position += lay; if (fs.Position + 2 >= fs.Length) return false; int comp = (int)Num(fs, 2); if (comp > 1) return false; long data = fs.Position;
             string[] mn = { "", "Gray", "Indexed", "RGB", "CMYK", "", "", "Multichannel", "Duotone", "Lab" }; s.Info = W + " × " + H + " px" + (dpi > 1 ? "  ·  " + Math.Round(dpi) + " dpi  ·  " + Math.Round(W / dpi * 25.4) + " × " + Math.Round(H / dpi * 25.4) + " mm" : "") + (mode < 10 && mn[mode].Length > 0 ? "  ·  " + mn[mode] : "");
+            double dq = dpi > 1 ? dpi : 300; s.Fact("Kích thước", Ui.Num(W) + " × " + Ui.Num(H) + " px"); s.Fact(dpi > 1 ? "Khổ in" : "Khổ in ở 300 dpi", Peek.Mms(W / dq * 25.4, H / dq * 25.4)); if (dpi > 1) s.Fact("Độ phân giải", Math.Round(dpi) + " dpi"); if (mode < 10 && mn[mode].Length > 0) s.Fact("Hệ màu", (mode == 1 ? "Xám" : mn[mode]) + (depth == 16 ? " 16 bit" : ""));
             int use = mode == 3 || mode == 9 ? 3 : mode == 4 ? 4 : 1; if (ch < use) return false;
             // lấy mẫu dày gấp đôi khung xem rồi thu lại cho mịn
             int step = Math.Max(1, (int)Math.Floor(Math.Min((double)W / (w * 2), (double)H / (h * 2)) + 0.001)); step = Math.Max(step, (int)Math.Ceiling(Math.Sqrt((double)W * H / 36000000))); int ow = (W + step - 1) / step, oh = (H + step - 1) / step, bpc = depth / 8, rowRaw = W * bpc; byte[][] pl = new byte[use][];

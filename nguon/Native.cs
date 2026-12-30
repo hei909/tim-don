@@ -158,7 +158,8 @@ namespace TimDon
             return rc;
         }
 
-        static int ConnectAs(string server, string user, string pass)
+        public static void Leave(string server) { WNetCancelConnection2(server + "\\IPC$", 0, true); }
+        public static int ConnectAs(string server, string user, string pass)
         {
             NETRESOURCE r = new NETRESOURCE();
             r.remoteName = server + "\\IPC$";
@@ -169,41 +170,6 @@ namespace TimDon
                 rc = WNetAddConnection2(r, pass, user, 0);
             }
             return rc;
-        }
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct CREDENTIAL
-        {
-            public int Flags, Type;
-            public string TargetName, Comment;
-            public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten;
-            public int BlobSize; public IntPtr Blob;
-            public int Persist, AttributeCount; public IntPtr Attributes;
-            public string TargetAlias, UserName;
-        }
-        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern bool CredWrite(ref CREDENTIAL c, int flags);
-
-        // Lưu vào Windows Credential Manager (Windows tự mã hóa), app không tự giữ mật khẩu.
-        public static bool SaveLogin(string server, string user, string pass)
-        {
-            byte[] b = Encoding.Unicode.GetBytes(pass);
-            IntPtr p = Marshal.AllocCoTaskMem(b.Length + 2);
-            try
-            {
-                Marshal.Copy(b, 0, p, b.Length);
-                CREDENTIAL c = new CREDENTIAL();
-                c.Type = 2; c.Persist = 3;
-                c.TargetName = server.Trim('\\');
-                c.UserName = user;
-                c.Blob = p; c.BlobSize = b.Length;
-                return CredWrite(ref c, 0);
-            }
-            finally
-            {
-                for (int i = 0; i < b.Length; i++) Marshal.WriteByte(p, i, 0);
-                Marshal.FreeCoTaskMem(p);
-            }
         }
 
         public static bool IsLoginError(int e)

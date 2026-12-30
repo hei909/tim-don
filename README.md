@@ -10,8 +10,11 @@ App Windows của In Thành Đạt: bấm **Win + T**, gõ mã đơn, thấy nga
 
 - Tìm folder đơn theo mã, ngày, tháng, năm. Gõ tới đâu hiện tới đó.
 - Khung file dùng như Explorer: tạo folder, đổi tên, copy, dán, kéo thả, xóa (có Hoàn tác).
-- Xem nhanh PDF, AI, PSD, ảnh, Word, Excel, có ghi khổ giấy và khổ thành phẩm.
-- Copy ra Desktop hoặc nơi hay lưu bằng một nút, đưa file in ngược lên đơn.
+- Xem nhanh PDF, AI, PSD, ảnh, Word, Excel.
+- Chi tiết file: dung lượng, khổ thành phẩm, khổ trang, số trang, pixel, dpi, hệ màu. Folder thì hiện bên trong có gì.
+- Copy ra Desktop hoặc nơi hay lưu, đưa file in ngược lên đơn.
+- Tự chạy ẩn khi bật máy, bấm phím tắt là lên.
+- Lưu mật khẩu server trong kho mật khẩu của Windows (Credential Manager) để tự đăng nhập, không ghi ra file.
 
 ## Cài
 

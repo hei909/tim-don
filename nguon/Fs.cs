@@ -11,7 +11,7 @@ namespace TimDon
 {
     class FsItem
     {
-        public string Name, Path; public bool IsDir, On; public long Size; public DateTime Time; public int Files = -1; public uint Attr; public long Stamp;    // Stamp: giờ sửa (UTC) dạng Ticks
+        public string Name, Path; public bool IsDir, On; public long Size; public DateTime Time, Born; public int Files = -1; public uint Attr; public long Stamp;    // Stamp: giờ sửa (UTC) dạng Ticks
         public FsItem Clone() { return (FsItem)MemberwiseClone(); }
     }
 
@@ -69,7 +69,8 @@ namespace TimDon
                 {
                     if (d.name == "." || d.name == "..") continue; bool dr = (d.attr & 16) != 0;
                     long ft = ((long)d.w2 << 32) | d.w1; DateTime t = DateTime.MinValue; try { if (ft > 0) t = DateTime.FromFileTime(ft); } catch (ArgumentOutOfRangeException) { }
-                    r.Add(new FsItem { Name = d.name, Path = b + d.name, IsDir = dr, Attr = d.attr, Size = dr ? 0 : ((long)d.sizeHigh << 32) | d.sizeLow, Time = t, Stamp = ft > 0 ? ft + FILETIME0 : 0 });
+                    long bt = ((long)d.c2 << 32) | d.c1; DateTime bn = DateTime.MinValue; try { if (bt > 0) bn = DateTime.FromFileTime(bt); } catch (ArgumentOutOfRangeException) { }
+                    r.Add(new FsItem { Born = bn, Name = d.name, Path = b + d.name, IsDir = dr, Attr = d.attr, Size = dr ? 0 : ((long)d.sizeHigh << 32) | d.sizeLow, Time = t, Stamp = ft > 0 ? ft + FILETIME0 : 0 });
                 } while (FindNextFileW(h, out d));
             }
             finally { FindClose(h); }

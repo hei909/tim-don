@@ -17,7 +17,7 @@ namespace TimDon
     static class Setup
     {
         public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs\\TimDon"), Exe = Path.Combine(Dir, "TimDon.exe");
-        const string UNINST = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\TimDon", RUN = @"Software\Microsoft\Windows\CurrentVersion\Run", NAME = "Tìm Đơn";
+        const string UNINST = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\TimDon", NAME = "Tìm Đơn";
         static string StartLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), NAME + ".lnk"); } }
         static string DeskLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), NAME + ".lnk"); } }
         static bool Here { get { return string.Equals(Path.GetFullPath(Application.ExecutablePath), Exe, StringComparison.OrdinalIgnoreCase); } }
@@ -47,7 +47,7 @@ namespace TimDon
             byte[] def = null; using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("macdinh.txt")) if (s != null) { def = new byte[s.Length]; Peek.Full(s, def); } string near = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "macdinh.txt"); if (def == null && File.Exists(near)) def = File.ReadAllBytes(near); if (def != null) File.WriteAllBytes(Path.Combine(Dir, "macdinh.txt"), def);
             foreach (string old in new string[] { "GoCaiDat.bat", "TimDon-ban-cu.exe", "TimDon.new.exe" }) try { File.Delete(Path.Combine(Dir, old)); } catch (Exception) { }
             Link(StartLink); if (desk) Link(DeskLink); else try { File.Delete(DeskLink); } catch (Exception) { }
-            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RUN)) if (auto) k.SetValue("TimDon", "\"" + Exe + "\" /an"); else k.DeleteValue("TimDon", false); Register(); Process.Start(new ProcessStartInfo { FileName = Exe, WorkingDirectory = Dir, UseShellExecute = false });
+            AutoStart.Set(auto, Exe); Register(); Process.Start(new ProcessStartInfo { FileName = Exe, WorkingDirectory = Dir, UseShellExecute = false });
         }
         // Tên và số bản trong Settings > Apps của Windows.
         static void Register()
@@ -59,13 +59,14 @@ namespace TimDon
             }
         }
         // Mỗi lần chạy: ghi lại số bản (sau khi tự nâng cấp), máy cài bằng cách cũ thì thêm biểu tượng ở Start.
-        public static void Refresh() { if (!Here) return; ThreadPool.QueueUserWorkItem(delegate { try { bool first; using (RegistryKey k = Registry.CurrentUser.OpenSubKey(UNINST)) first = k == null; Register(); if (first) { Thread t = new Thread(delegate() { try { Link(StartLink); } catch (Exception ex) { Log.Write("link", ex); } }); t.SetApartmentState(ApartmentState.STA); t.Start(); } } catch (Exception ex) { Log.Write("setup", ex); } }); }
+        public static void Refresh() { if (!Here) return; ThreadPool.QueueUserWorkItem(delegate { try { bool first; using (RegistryKey k = Registry.CurrentUser.OpenSubKey(UNINST)) first = k == null; Register(); AutoStart.Check(Exe); if (first) { Thread t = new Thread(delegate() { try { Link(StartLink); } catch (Exception ex) { Log.Write("link", ex); } }); t.SetApartmentState(ApartmentState.STA); t.Start(); } } catch (Exception ex) { Log.Write("setup", ex); } }); }
 
+        static List<string> ReadRoots() { List<string> l = new List<string>(); try { Config.Load(); foreach (string r in Config.Roots) { string s = Config.ServerOf(r); if (s.StartsWith("\\\\") && !l.Contains(s)) l.Add(s); } } catch (Exception) { } return l; }      // gỡ app thì quên luôn mật khẩu server
         static void Remove()
         {
-            StopApp(); using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RUN)) k.DeleteValue("TimDon", false); Registry.CurrentUser.DeleteSubKeyTree(UNINST, false);
+            StopApp(); AutoStart.Set(false, Exe); foreach (string r in ReadRoots()) Login.Forget(r); Registry.CurrentUser.DeleteSubKeyTree(UNINST, false);
             foreach (string f in new string[] { StartLink, DeskLink }) try { File.Delete(f); } catch (Exception) { }
-            foreach (string f in new string[] { "danhmuc.gz", "cauhinh.txt", "ganday.txt", "quetdu.txt", "loi.txt" }) try { File.Delete(Path.Combine(Config.Dir, f)); } catch (Exception) { } foreach (string d in new string[] { "thuvien", "capnhat" }) try { Directory.Delete(Path.Combine(Config.Dir, d), true); } catch (Exception) { }
+            foreach (string f in new string[] { "danhmuc.gz", "cauhinh.txt", "ganday.txt", "quetdu.txt", "loi.txt", "khoidong.txt" }) try { File.Delete(Path.Combine(Config.Dir, f)); } catch (Exception) { } foreach (string d in new string[] { "thuvien", "capnhat" }) try { Directory.Delete(Path.Combine(Config.Dir, d), true); } catch (Exception) { }
             Process.Start(new ProcessStartInfo { FileName = "cmd.exe", Arguments = "/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"" + Dir + "\"", UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });      // app không tự xóa mình được, nhờ Windows xóa sau 2 giây
         }
 

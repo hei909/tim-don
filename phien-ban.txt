@@ -1,4 +1,4 @@
-phienban=2.5.0
-tep=https://raw.githubusercontent.com/hei909/tim-don/main/tai-ve/TimDon-2.5.exe
-sha256=f2a11a181e38c547d7c7d2b43cc8bef2310bf2048a83d90620d1545a07ada84b
-ghichu=Kéo mép, kéo góc để thu phóng cửa sổ, vạch chia cột dễ kéo hơn
+phienban=2.6.0
+tep=https://raw.githubusercontent.com/hei909/tim-don/main/tai-ve/TimDon-2.6.exe
+sha256=13287a1fc3bc5c4d1496d087d397d96b9861513fc48fc6e0f9328e2c5331571a
+ghichu=Tự chạy khi bật máy, lưu mật khẩu server để tự đăng nhập, khung dưới hiện chi tiết và kích thước file

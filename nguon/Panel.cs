@@ -122,9 +122,9 @@ namespace TimDon
                     if (!i.IsDir) { tf++; ts += i.Size; continue; }
                     int n = 0; long z = 0; if (!Fs.Measure(i.Path, delegate { return my != token; }, ref n, ref z)) return; tf += n; ts += z; bool diff = i.Files != n || i.Size != z; i.Size = z; i.Files = n;
                     lock (sizes) { if (sizes.Count > 5000) sizes.Clear(); sizes[i.Path] = new KeyValuePair<int, long>(n, z); }
-                    if (diff) Post(delegate { if (my != token) return; int at = Find(i.Path); if (at >= 0) { files[at].Files = n; files[at].Size = z; } Dirty(Part.Info); });
+                    if (diff) Post(delegate { if (my != token) return; int at = Find(i.Path); if (at >= 0) { files[at].Files = n; files[at].Size = z; } Dirty(Part.Info, Part.Copy); });
                 }
-                Post(delegate { if (my != token) return; sumFiles = tf; sumSize = ts; sumDone = true; Dirty(Part.Info); });
+                Post(delegate { if (my != token) return; sumFiles = tf; sumSize = ts; sumDone = true; Dirty(Part.Info, Part.Copy); });
             });
         }
 
@@ -438,7 +438,7 @@ namespace TimDon
         {
             if (n >= files.Count) return; FsItem f = files[n]; bool one = Ticked().Count <= 1; ContextMenuStrip m = MenuLook.New();
             if (one) { MenuLook.Add(m, f.IsDir ? "Mở folder" : "Mở file", false, delegate { OpenItem(f); }); MenuLook.Add(m, f.IsDir ? "Mở bằng Explorer" : "Hiện file trong Explorer", false, delegate { OpenPath(f.Path, f.IsDir, false); }); m.Items.Add(new ToolStripSeparator()); }
-            MenuLook.Add(m, "Copy (Ctrl + C)", false, CopyClip); MenuLook.Add(m, "Copy ra Desktop", false, delegate { CopyTo(Desktop, "Desktop"); }); if (Config.Dest.Length > 2) MenuLook.Add(m, "Copy vào " + PlaceName(Config.Dest), false, SaveHere);
+            MenuLook.Add(m, "Copy (Ctrl + C)", false, CopyClip); CopyMenu(m);
             if (one && f.IsDir) MenuLook.Add(m, "Dán vào folder này", false, delegate { if (!PasteInto(f.Path)) Toast("Chưa có file nào để dán.", null, null, true); });
             if (one) { m.Items.Add(new ToolStripSeparator()); if (!f.IsDir) MenuLook.Add(m, "Xem nhanh (phím cách)", false, OpenView); MenuLook.Add(m, "Đổi tên (F2)", false, Rename); MenuLook.Add(m, "Copy đường dẫn", false, delegate { SetText(f.Path); }); }
             m.Items.Add(new ToolStripSeparator()); MenuLook.Add(m, "Xóa (Delete)", false, Remove); m.Show(this, PointToClient(MousePosition));

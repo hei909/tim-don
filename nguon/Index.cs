@@ -113,7 +113,7 @@ namespace TimDon
         public static bool OpenAfter = true, Dark = false; public static string User = "";
         public static List<Combo> Keys = new List<Combo>();         // phím mở nhanh
         public static string KeyText(string or) { List<string> l = new List<string>(); foreach (Combo c in Keys) l.Add(c.ToString()); return string.Join(or, l.ToArray()); }
-        public static int Zoom = 80, WL, WP; public static bool Peek = true, SelfUpdate = true; static bool fresh3, sawZoom;      // WL, WP: bề ngang cột trái và khung xem nhanh
+        public static int Zoom = 80, WL, WP; public static bool Peek = true, SelfUpdate = true, AskSave = true; static bool fresh3, sawZoom;      // WL, WP: bề ngang cột trái và khung xem nhanh
                                        // cỡ chữ, phần trăm
         public static int W, H;                                     // cỡ cửa sổ (tính theo màn hình 100%)
         static string FileName { get { return Path.Combine(Dir, "cauhinh.txt"); } }
@@ -146,7 +146,7 @@ namespace TimDon
                             case "phim": Combo kc; if (Keys.Count < 2 && Combo.TryRead(v, out kc)) Keys.Add(kc); break;
                             case "taikhoan": User = v.Trim(); break;
                             case "cochu": int z; if (int.TryParse(v, out z)) sawZoom = true; if (z > 0) Zoom = Math.Max(60, Math.Min(130, z)); break;
-                            case "giaodien": fresh3 = v == "3"; break; case "xemnhanh": Peek = v != "0"; break; case "tunangcap": SelfUpdate = v != "0"; break;
+                            case "giaodien": fresh3 = v == "3"; break; case "xemnhanh": Peek = v != "0"; break; case "tunangcap": SelfUpdate = v != "0"; break; case "nhacluu": AskSave = v != "0"; break;
                             case "cot": string[] q = v.Split('x'); int c1, c2; if (q.Length == 2 && int.TryParse(q[0], out c1) && int.TryParse(q[1], out c2)) { WL = c1; WP = c2; } break;
                             case "nentoi": Dark = v == "1"; break;
                             case "cuaso": string[] p = v.Split('x'); int w, h; if (p.Length == 2 && int.TryParse(p[0], out w) && int.TryParse(p[1], out h)) { W = w; H = h; } break;
@@ -185,7 +185,7 @@ namespace TimDon
             foreach (string r in Saved) o.Add("noiluu=" + r);
             foreach (Combo c in Keys) o.Add("phim=" + c.Mods + "," + c.Vk);
             if (User.Length > 0) o.Add("taikhoan=" + User);
-            o.Add("giaodien=3"); o.Add("cochu=" + Zoom); o.Add("xemnhanh=" + (Peek ? "1" : "0")); o.Add("tunangcap=" + (SelfUpdate ? "1" : "0")); o.Add("cot=" + WL + "x" + WP); o.Add("dich=" + Dest); o.Add("mokhixong=" + (OpenAfter ? "1" : "0")); o.Add("nentoi=" + (Dark ? "1" : "0")); o.Add("cuaso=" + W + "x" + H);
+            o.Add("giaodien=3"); o.Add("cochu=" + Zoom); o.Add("xemnhanh=" + (Peek ? "1" : "0")); o.Add("tunangcap=" + (SelfUpdate ? "1" : "0")); o.Add("cot=" + WL + "x" + WP); if (!AskSave) o.Add("nhacluu=0"); o.Add("dich=" + Dest); o.Add("mokhixong=" + (OpenAfter ? "1" : "0")); o.Add("nentoi=" + (Dark ? "1" : "0")); o.Add("cuaso=" + W + "x" + H);
             File.WriteAllLines(FileName, o.ToArray(), Encoding.UTF8);
         }
         public static void TrySave() { try { Save(); } catch (Exception ex) { Log.Write("config", ex); } }
@@ -459,9 +459,25 @@ namespace TimDon
             return norm == "#RECYCLE" || norm == "#SNAPSHOT" || norm == "THUMBS.DB" || norm == "DESKTOP.INI" || norm == "TRASHBOX" || norm.EndsWith(".LNK") || norm.EndsWith(".TMP") || norm == "TEMPORARY ITEMS";
         }
 
+        // Có server chưa nối được vì mạng (không tính lỗi mật khẩu, lỗi đó phải chờ người dùng). ok: số server đã nối.
+        public bool Lost(out int ok) { ok = 0; bool lost = false; lock (Servers) foreach (ServerState s in Servers.Values) if (!s.Checked || Native.IsOffline(s.Error)) lost = true; else if (s.Error == 0) ok++; return lost || (ok == 0 && Config.Roots.Count > 0 && Servers.Count == 0); }
+
+        // Gõ cửa những server đang mất: có tiếng trả lời thì quét lại. Nhẹ hơn quét cả danh mục mỗi lần thử.
+        volatile bool knocking; public bool Knocking { get { return knocking; } }
+        public void Knock()
+        {
+            if (knocking) return; knocking = true; List<string> l = new List<string>(); lock (Servers) foreach (ServerState s in Servers.Values) if (!s.Checked || Native.IsOffline(s.Error)) l.Add(s.Name);
+            Thread t = new Thread(delegate() { try { bool any = l.Count == 0; foreach (string s in l) if (!s.StartsWith("\\\\") || !Native.IsOffline(Native.ListShares(s, new List<string>()))) { any = true; break; } if (any) Refresh(false); } catch (Exception ex) { Log.Write("knock", ex); } finally { knocking = false; } }); t.IsBackground = true; t.Start();
+        }
+
+        // Đăng nhập bằng mật khẩu đã lưu trước, rồi mới đọc. Server vẫn đòi đăng nhập thì thử lại đúng một lần.
         bool OpenRoot(Job j, Work<Job> work)
         {
-            string server = Config.ServerOf(j.Path);
+            string server = Config.ServerOf(j.Path); int rc = Login.Auto(server, false); if (Native.IsOffline(rc)) { SetServer(server, rc); return false; }
+            rc = TryRoot(j, work, server); if (Native.IsLoginError(rc) && Login.Retry(server)) rc = TryRoot(j, work, server); if (rc != 0) SetServer(server, rc); return rc == 0;
+        }
+        int TryRoot(Job j, Work<Job> work, string server)
+        {
             if (Config.IsServerOnly(j.Path))
             {
                 List<string> names = new List<string>();
@@ -472,16 +488,15 @@ namespace TimDon
                     for (int i = 0; i <= 20; i++) if (Directory.Exists(j.Path + "\\DATA" + i)) names.Add("DATA" + i);
                     if (names.Count > 0) rc = 0;
                 }
-                if (rc != 0) { SetServer(server, rc); return false; }
-                SetServer(server, 0);
+                if (rc != 0) return rc; SetServer(server, 0);
                 List<string> data = names.FindAll(delegate(string s) { return Regex.IsMatch(Txt.Norm(s), @"^DATA"); });
                 foreach (string s in data.Count > 0 ? data : names) AddShare(work, j, j.Path + "\\" + s, s);
-                return true;
+                return 0;
             }
             // Đường dẫn do người dùng tự thêm: có thể chứa DATA1, DATA2... hoặc chính là folder dữ liệu.
             List<FsItem> list;
             try { list = Fs.Scan(j.Path); }
-            catch (Exception ex) { SetServer(server, Native.ErrorCode(ex)); return false; }
+            catch (Exception ex) { int bad = Native.ErrorCode(ex); return bad == 0 ? 59 : bad; }
             SetServer(server, 0);
             bool any = false, hasData = false;
             foreach (FsItem f in list)
@@ -492,8 +507,8 @@ namespace TimDon
                 else if (Txt.IsDataRoot(norm)) hasData = true;
             }
             string last = j.Path.Substring(j.Path.LastIndexOf('\\') + 1);
-            if (any) return true;
-            if (hasData) { AddShare(work, j, j.Path, last); return true; }
+            if (any) return 0;
+            if (hasData) { AddShare(work, j, j.Path, last); return 0; }
             int y = 0, m = 0, d = 0;
             foreach (string part in j.Path.Split('\\'))
             {
@@ -502,7 +517,7 @@ namespace TimDon
                 if (Txt.Year(norm) > 0) y = Txt.Year(norm);
             }
             work.Add(long.MaxValue - 3, new Job { Kind = 2, Path = j.Path, Share = last, Root = j.Root, Y = y, M = m, D = d, Stamp = 0 });
-            return true;
+            return 0;
         }
 
         static void AddShare(Work<Job> work, Job j, string path, string name)

@@ -9,8 +9,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Tìm Đơn - In Thành Đạt")]
 [assembly: AssemblyProduct("Tìm Đơn")]
 [assembly: AssemblyCompany("In Thành Đạt")]
-[assembly: AssemblyVersion("2.5.0.0")]
-[assembly: AssemblyFileVersion("2.5.0.0")]
+[assembly: AssemblyVersion("2.6.0.0")]
+[assembly: AssemblyFileVersion("2.6.0.0")]
 
 namespace TimDon
 {
@@ -31,11 +31,13 @@ namespace TimDon
                 if (!first && Array.IndexOf(args, "/moi") >= 0) try { first = mx.WaitOne(15000); } catch (AbandonedMutexException) { first = true; }      // vừa nâng cấp: đợi bản cũ thoát hẳn
                 if (!first)
                 {
-                    // Đang chạy rồi thì chỉ gọi cửa sổ lên.
+                    // Đang chạy rồi thì chỉ gọi cửa sổ lên. Bản do Windows tự chạy thì im lặng thoát, đừng bật cửa sổ.
+                    if (Array.IndexOf(args, "/an") >= 0) return;
                     Native.AllowSetForegroundWindow(-1);
                     Native.PostMessage(new IntPtr(0xFFFF), SearchForm.ShowMessage, IntPtr.Zero, IntPtr.Zero);
                     return;
                 }
+                if (Array.IndexOf(args, "/lich") >= 0 && !AutoStart.On) return;      // đã tắt tự chạy trong Settings của Windows
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -43,12 +45,12 @@ namespace TimDon
                 AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Exception x = e.ExceptionObject as Exception; if (x != null) Log.Write("fatal", x); };
                 using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Ui.Dpi = g.DpiX / 96f;
 
-                Config.Load(); Ui.Zoom(Config.Zoom); Ui.LoadFonts(); Ui.Theme(Config.Dark);
+                Config.Load(); AutoStart.Begin(args); Ui.Zoom(Config.Zoom); Ui.LoadFonts(); Ui.Theme(Config.Dark);
                 index = new Indexer(); index.Load();
                 form = new SearchForm(index);
                 IntPtr force = form.Handle;                 // tạo sẵn cửa sổ để bấm phím là hiện ngay
                 new Thread(SearchForm.OldBins) { IsBackground = true }.Start();
-                form.OpenSettings += ShowSettings; form.NeedLogin += Login;
+                form.OpenSettings += ShowSettings; form.NeedLogin += AskLogin;
                 news = new Updater(); form.News = news; news.Changed += delegate { form.NewsChanged(); }; news.Say += form.Tell; news.CanRestart = delegate { return !form.Copying; };
                 news.Quit = delegate { form.BeginInvoke(new Action(delegate { form.ExitNow(); Application.Exit(); })); };
 
@@ -68,6 +70,14 @@ namespace TimDon
 
                 System.Windows.Forms.Timer every = new System.Windows.Forms.Timer();
                 every.Interval = 15 * 60 * 1000; every.Tick += delegate { index.Refresh(false); }; every.Start();
+                // Vừa bật máy thì mạng thường chưa sẵn sàng: thử nối lại dồn dập lúc đầu rồi thưa dần, có mạng là nối ngay.
+                System.Windows.Forms.Timer net = new System.Windows.Forms.Timer(); int tries = 0; net.Interval = 3000;
+                net.Tick += delegate
+                {
+                    if (index.Running || index.Knocking) return; int ok; if (!index.Lost(out ok)) { if (ok > 0) AutoStart.Joined(ok); tries = 0; net.Interval = 20000; return; }
+                    tries++; net.Interval = tries < 60 ? 3000 : tries < 100 ? 15000 : 60000; index.Knock();
+                };
+                net.Start(); System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += delegate { try { form.BeginInvoke(new Action(delegate { tries = 0; net.Interval = 1500; })); } catch (InvalidOperationException) { } };
                 bool quiet = Array.IndexOf(args, "/an") >= 0;
                 if (quiet) index.Refresh(false); else form.Summon();
                 System.Windows.Forms.Timer look = new System.Windows.Forms.Timer(); look.Interval = 20000; look.Tick += delegate { look.Interval = 3 * 3600 * 1000; news.Check(false); }; look.Start();
@@ -110,10 +120,17 @@ namespace TimDon
         }
 
         static bool asking;
-        static void Login(string server)
+        static void AskLogin(string server)
         {
             if (asking) return; asking = true;
-            try { using (LoginForm f = new LoginForm(server)) { if (f.ShowDialog(form.Visible ? form : null) == DialogResult.OK) form.LoginAgain(); } }
+            try
+            {
+                using (LoginForm f = new LoginForm(server))
+                {
+                    if (f.ShowDialog(form.Visible ? form : null) == DialogResult.OK) { form.LoginAgain(); if (f.Said.Length > 0) form.Tell(f.Said, false); }
+                    else if (!Native.IsLoginError(form.ErrorOf(server))) { Config.AskSave = false; Config.TrySave(); form.Invalidate(); }      // không muốn lưu thì thôi nhắc
+                }
+            }
             finally { asking = false; }
         }
     }

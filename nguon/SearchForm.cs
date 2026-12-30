@@ -22,11 +22,11 @@ namespace TimDon
         class Roll { public Rectangle View; public int Row, Count, Off; public int Max { get { return Math.Max(0, Row * Count - View.Height); } } public void Fix() { Off = Math.Max(0, Math.Min(Max, Off)); } public void Show(int i) { if (i * Row < Off) Off = i * Row; else if ((i + 1) * Row > Off + View.Height) Off = (i + 1) * Row - View.Height; Fix(); } }
 
         readonly Indexer index; readonly DeepSearch deep = new DeepSearch();
-        readonly CueBox code = new CueBox(), date = new CueBox(), dest = new CueBox(); readonly NameBox edit = new NameBox(); readonly Holder holder = new Holder();
+        readonly CueBox code = new CueBox(), date = new CueBox(); readonly NameBox edit = new NameBox(); readonly Holder holder = new Holder();
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
         ToolTip tip = new ToolTip();
         readonly List<Hit>[] zones = new List<Hit>[8]; List<Hit> hits; Rectangle clip; string hot = "", pressed = "";
-        Rectangle rTop, cSearch, cList, cInfo, cPeek, cCopy, rStat, rField, rDate, rDest; string sizing = ""; int sizeOff, newsW; bool hint;
+        Rectangle rTop, cSearch, cList, cInfo, cPeek, cCopy, rStat, rField, rDate; string sizing = ""; int sizeOff, newsW; bool hint;
         const int MW = 860, MH = 600;       // cỡ nhỏ nhất của cửa sổ
         readonly Roll sList = new Roll(), sFiles = new Roll(); Roll dragBar; int dragFrom, dragOff;
 
@@ -52,11 +52,10 @@ namespace TimDon
             Size = new Size(Ui.S(1200), Ui.S(900)); MinimumSize = new Size(Ui.S(MW), Ui.S(MH));
 
             for (int i = 0; i < zones.Length; i++) zones[i] = new List<Hit>();
-            foreach (TextBox t in new TextBox[] { code, date, dest, edit }) { t.BorderStyle = BorderStyle.None; t.AutoSize = false; Controls.Add(t); Part p = t == dest ? Part.Copy : t == edit ? Part.Info : Part.Search; t.GotFocus += delegate { Dirty(p); }; t.LostFocus += delegate { Dirty(p); }; }
+            foreach (TextBox t in new TextBox[] { code, date, edit }) { t.BorderStyle = BorderStyle.None; t.AutoSize = false; Controls.Add(t); Part p = t == edit ? Part.Info : Part.Search; t.GotFocus += delegate { Dirty(p); }; t.LostFocus += delegate { Dirty(p); }; }
             holder.SetBounds(-20, -20, 4, 4); Controls.Add(holder); holder.GotFocus += delegate { Dirty(Part.Info); }; holder.LostFocus += delegate { Dirty(Part.Info); }; holder.KeyPress += TypeAhead;
-            code.TabIndex = 0; date.TabIndex = 1; dest.TabIndex = 2; dest.Text = Config.Dest; code.Cue = "Gõ mã đơn, ví dụ 57612"; date.Cue = "Ngày 28/12"; dest.Cue = "Bấm Chọn, hoặc dán đường dẫn vào đây"; AllowDrop = true;
+            code.TabIndex = 0; date.TabIndex = 1; code.Cue = "Gõ mã đơn, ví dụ 57612"; date.Cue = "Ngày 28/12"; AllowDrop = true;
             code.TextChanged += delegate { Edited(); }; date.TextChanged += delegate { Edited(); };
-            dest.TextChanged += delegate { if (!filling) { Config.Dest = Config.CleanPath(dest.Text); Dirty(Part.Copy); } }; dest.LostFocus += delegate { Config.TrySave(); };
 
             index.Changed += delegate { Post(delegate { if (Visible && !deepMode) Run(true); }); };
             index.Finished += delegate { Post(IndexDone); };
@@ -87,9 +86,8 @@ namespace TimDon
             BackColor = Ui.Bg;
             code.Font = Ui.F(500, 22.5f); code.BackColor = Ui.Input; code.ForeColor = Ui.Text;
             date.Font = Ui.F(500, 17); date.BackColor = Ui.Input; date.ForeColor = Ui.Text;
-            dest.Font = Ui.F(500, 17); dest.BackColor = Ui.Input; dest.ForeColor = Ui.Text;
             edit.Font = Ui.F(500, 14.2f); edit.BackColor = Ui.Input; edit.ForeColor = Ui.Text;
-code.CueColor = date.CueColor = dest.CueColor = Ui.Dark ? Color.FromArgb(138, 148, 158) : Color.FromArgb(118, 128, 138);
+            code.CueColor = date.CueColor = Ui.Dark ? Color.FromArgb(138, 148, 158) : Color.FromArgb(118, 128, 138);
             PerformLayout(); Invalidate(true);
         }
 
@@ -98,14 +96,14 @@ code.CueColor = date.CueColor = dest.CueColor = Ui.Dark ? Color.FromArgb(138, 14
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            int w = ClientSize.Width, h = ClientSize.Height; if (w < 50 || h < 50) return; int top = Ui.S(70), y = top + Ui.S(58), stat = Ui.S(38), cop = Ui.S(130), wl = Clamp(Ui.S(Config.WL > 0 ? Config.WL : 410), Ui.S(320), w - Ui.S(540)), rest = w - wl - 1;
+            int w = ClientSize.Width, h = ClientSize.Height; if (w < 50 || h < 50) return; int top = Ui.S(70), y = top + Ui.S(58), stat = Ui.S(38), cop = Ui.S(120), wl = Clamp(Ui.S(Config.WL > 0 ? Config.WL : 410), Ui.S(320), w - Ui.S(540)), rest = w - wl - 1;
             int wp = Config.Peek && rest >= Ui.S(440 + 260) ? Clamp(Ui.S(Config.WP > 0 ? Config.WP : 470), Ui.S(260), rest - Ui.S(440)) : 0, bh = h - stat - y;
             rTop = new Rectangle(0, 0, w, top); cSearch = new Rectangle(0, top, w, y - top); rStat = new Rectangle(0, h - stat, w, stat); cList = new Rectangle(0, y, wl, bh); cCopy = new Rectangle(wl + 1, y + bh - cop, rest, cop);
             cInfo = new Rectangle(wl + 1, y, rest - (wp > 0 ? wp + 1 : 0), bh - cop); cPeek = new Rectangle(w - wp, y, wp, bh - cop);
             // Hẹp thì bỏ bớt chữ ở hàng trên, ô tìm vẫn đủ rộng để gõ.
             int fx = Ui.S(w < Ui.S(1040) ? 68 : 192); newsW = NewsWidth(w - fx - Ui.S(372)); rField = new Rectangle(fx, Ui.S(11), Math.Min(Ui.S(820), w - fx - Ui.S(372) - newsW), Ui.S(48)); hint = rField.Width >= Ui.S(430);
             code.SetBounds(rField.X + Ui.S(50), rField.Y + (rField.Height - LineH(code)) / 2, rField.Width - Ui.S(50) - Ui.S(hint ? 158 : 50), LineH(code));
-            Invalidate(true); again = 2; if (peek != null && !peek.IsDir && cPeek.Width > 0 && sizing.Length == 0) { peekT.Stop(); peekT.Start(); }
+            Invalidate(true); again = 2; if (peek != null && !peek.IsDir && sizing.Length == 0) { peekT.Stop(); peekT.Start(); }
         }
         int NewsWidth(int room) { if (News == null || News.Text.Length == 0) return 0; int full = Ui.W(News.Text, 600, 16f) + Ui.S(64); return room - full >= Ui.S(300) ? full : Ui.S(54); }
         Rectangle Area(Part p) { switch (p) { case Part.Top: return rTop; case Part.Search: return cSearch; case Part.List: return cList; case Part.Info: return cInfo; case Part.Peek: return cPeek; case Part.Copy: return cCopy; case Part.Bar: return rStat; } return new Rectangle(cCopy.X, cCopy.Y - Ui.S(112), cCopy.Width, Ui.S(70)); }
@@ -120,7 +118,7 @@ code.CueColor = date.CueColor = dest.CueColor = Ui.Dark ? Color.FromArgb(138, 14
         {
             Graphics g = e.Graphics; clip = e.ClipRectangle; int w = ClientSize.Width, h = ClientSize.Height;
             Ui.Box(g, clip, Ui.CardBg); Ui.Box(g, rTop, Ui.Bg); Ui.Box(g, rStat, Ui.Bg); Ui.Box(g, cList, Ui.Side); Ui.Box(g, cCopy, Ui.Side);
-            Ui.Hq(g); Do(g, Part.Top, PaintTop); Do(g, Part.Search, PaintSearch); Do(g, Part.List, PaintList); Do(g, Part.Info, PaintInfo); if (cPeek.Width > 0) Do(g, Part.Peek, PaintPeek); else zones[(int)Part.Peek].Clear(); Do(g, Part.Copy, PaintCopy); Do(g, Part.Bar, PaintBar);
+            Ui.Hq(g); Do(g, Part.Top, PaintTop); Do(g, Part.Search, PaintSearch); Do(g, Part.List, PaintList); Do(g, Part.Info, PaintInfo); if (cPeek.Width > 0) Do(g, Part.Peek, PaintPeek); else zones[(int)Part.Peek].Clear(); Do(g, Part.Copy, PaintDetail); Do(g, Part.Bar, PaintBar);
             Color l = Ui.Line; Ui.Box(g, new Rectangle(0, cSearch.Bottom - 1, w, 1), l); Ui.Box(g, new Rectangle(cList.Right, cList.Y, 1, cList.Height), l); Ui.Box(g, new Rectangle(cCopy.X, cCopy.Y - 1, cCopy.Width, 1), l); Ui.Box(g, new Rectangle(0, rStat.Y, w, 1), l); if (cPeek.Width > 0) Ui.Box(g, new Rectangle(cPeek.X - 1, cPeek.Y, 1, cPeek.Height), l);
             if (sizing.Length > 0 || On("spL") || On("spR")) Ui.Box(g, new Rectangle((sizing == "spR" || On("spR") ? cPeek.X - 1 : cList.Right) - 1, cList.Y, 3, sizing == "spR" || On("spR") ? cPeek.Height : cList.Height), Ui.Accent);
             Do(g, Part.Toast, PaintToast); if (WindowState != FormWindowState.Maximized) { g.SmoothingMode = SmoothingMode.None; g.PixelOffsetMode = PixelOffsetMode.Default; using (Pen p = new Pen(Ui.Border)) g.DrawRectangle(p, 0, 0, w - 1, h - 1); }
@@ -266,7 +264,9 @@ code.CueColor = date.CueColor = dest.CueColor = Ui.Dark ? Color.FromArgb(138, 14
                 string m = need != null ? "Đăng nhập " + need.Trim('\\') : "Mất kết nối " + off.Trim('\\'); int mw = Math.Min(rr.Width, Ui.W(m, 600, 15.8f) + Ui.S(24)); Rectangle r = new Rectangle(rr.Right - mw, rr.Y + Ui.S(4), mw, rr.Height - Ui.S(7));
                 Ui.Fill(g, r, 6, Ui.RedSoft); Ui.T(g, m, 600, 15.8f, Ui.Red, r, Ui.C); Zone(r, "login", need != null ? "Bấm để nhập tài khoản" : "Bấm để thử lại", delegate { if (need != null) { if (NeedLogin != null) NeedLogin(need); } else LoginAgain(); });
             }
-            else { int gn = 0; lock (index.Servers) foreach (ServerState v in index.Servers.Values) if (v.Checked) gn++; if (gn > 0) { string m = "Đã nối " + gn + " server"; int mw = Ui.W(m, 400, 15.8f); Ui.T(g, m, 400, 15.8f, Ui.Muted, rr, Ui.R); using (SolidBrush q = new SolidBrush(Color.FromArgb(62, 178, 108))) g.FillEllipse(q, rr.Right - mw - Ui.S(16), rr.Y + rr.Height / 2 - Ui.S(4), Ui.S(8), Ui.S(8)); } }
+            else { int gn = 0; lock (index.Servers) foreach (ServerState v in index.Servers.Values) if (v.Checked) gn++; string ask = null; if (Config.AskSave && Config.User.Length > 0) foreach (string v in LoginForm.Servers()) if (!Login.Saved(v)) { ask = v; break; }
+                if (gn > 0) { string m = "Đã nối " + gn + " server"; int mw = Ui.W(m, 400, 15.8f); Ui.T(g, m, 400, 15.8f, Ui.Muted, rr, Ui.R); using (SolidBrush q = new SolidBrush(Color.FromArgb(62, 178, 108))) g.FillEllipse(q, rr.Right - mw - Ui.S(16), rr.Y + rr.Height / 2 - Ui.S(4), Ui.S(8), Ui.S(8));
+                    if (ask != null) { string t = "Lưu mật khẩu server"; int tw = Ui.W(t, 500, 15.4f) + Ui.S(24); Rectangle r = new Rectangle(rr.Right - mw - Ui.S(30) - tw, rr.Y + Ui.S(4), tw, rr.Height - Ui.S(7)); Ui.Fill(g, r, 6, On("savepw") ? Ui.BtnHover : Ui.BlueSoft); Ui.T(g, t, 500, 15.4f, Ui.Accent, r, Ui.C); Zone(r, "savepw", "Nhập một lần, từ sau mở app là tự đăng nhập", delegate { if (NeedLogin != null) NeedLogin(ask); }); } } }
             if (need != null && Visible && !asked.Contains(need) && NeedLogin != null) { asked.Add(need); Post(delegate { NeedLogin(need); }); }
         }
 
@@ -374,8 +374,7 @@ code.CueColor = date.CueColor = dest.CueColor = Ui.Dark ? Color.FromArgb(138, 14
             Entry e = Cur(); if (e == null) return; ContextMenuStrip m = MenuLook.New();
             MenuLook.Add(m, e.IsDir ? "Mở folder" : "Mở nơi chứa file", false, delegate { OpenSelected(false, false); });
             if (!e.IsDir) MenuLook.Add(m, "Mở file", false, delegate { OpenSelected(false, true); });
-            MenuLook.Add(m, "Copy ra Desktop", false, delegate { CopyTo(Desktop, "Desktop"); });
-            MenuLook.Add(m, "Copy (rồi Ctrl+V ở chỗ khác)", false, CopyClip); MenuLook.Add(m, "Copy đường dẫn", false, CopyPath); m.Show(this, PointToClient(MousePosition));
+            MenuLook.Add(m, "Copy (rồi Ctrl+V ở chỗ khác)", false, CopyClip); CopyMenu(m); MenuLook.Add(m, "Copy đường dẫn", false, CopyPath); m.Show(this, PointToClient(MousePosition));
         }
         void PickDate()
         {
@@ -453,7 +452,7 @@ code.CueColor = date.CueColor = dest.CueColor = Ui.Dark ? Color.FromArgb(138, 14
         {
             DrainDeep(); string b = index.Running + "|" + index.Snapshot.Length + "|" + index.LastDone.Ticks + "|" + deep.Running + deep.Scanned; if (b != barNow) { barNow = b; Dirty(Part.List, Part.Bar); }
             if (toast.Length > 0 && DateTime.Now > toastEnd) { toast = ""; Dirty(Part.Toast); }
-            if (again > 0 && again-- > 0) { code.Invalidate(); date.Invalidate(); dest.Invalidate(); }      // vừa đổi cỡ: vẽ lại ô gõ thêm một nhịp, khỏi sót vệt cũ
+            if (again > 0 && again-- > 0) { code.Invalidate(); date.Invalidate(); }      // vừa đổi cỡ: vẽ lại ô gõ thêm một nhịp, khỏi sót vệt cũ
             if (live.Count > 0) { Dirty(Part.Copy); Follow(); }
             CheckBins(); if (!Visible && live.Count == 0 && bins.Count == 0) tick.Stop();
         }
@@ -552,6 +551,7 @@ code.CueColor = date.CueColor = dest.CueColor = Ui.Dark ? Color.FromArgb(138, 14
             if (times > 1) { System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); t.Interval = 250; t.Tick += delegate { t.Dispose(); Sweep(times - 1); }; t.Start(); }
         }
         public void ExitNow() { reallyExit = true; StopAll(); FlushBins(); Close(); }
+        public int ErrorOf(string server) { ServerState s; lock (index.Servers) return index.Servers.TryGetValue(server, out s) ? s.Error : 0; }
         public bool Copying { get { return live.Count > 0 || line.Count > 0; } }
         public void LoginAgain() { lock (index.Servers) index.Servers.Clear(); index.Refresh(false); Invalidate(); }
         protected override void OnFormClosing(FormClosingEventArgs e) { if (!reallyExit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; HideMe(); } base.OnFormClosing(e); }
@@ -585,16 +585,16 @@ code.CueColor = date.CueColor = dest.CueColor = Ui.Dark ? Color.FromArgb(138, 14
                 return base.ProcessCmdKey(ref msg, k);
             }
             if (holder.Focused && FileKey(k)) return true;
-            bool text = (code.Focused && code.SelectionLength > 0) || (date.Focused && date.SelectionLength > 0) || (dest.Focused && dest.SelectionLength > 0); int page = Math.Max(1, sList.View.Height / Math.Max(1, sList.Row) - 1);
+            bool text = (code.Focused && code.SelectionLength > 0) || (date.Focused && date.SelectionLength > 0); int page = Math.Max(1, sList.View.Height / Math.Max(1, sList.Row) - 1);
             switch (k)
             {
                 case Keys.Escape: if (deep.Running) StopDeep(); else HideMe(); return true;
-                case Keys.Enter: if (dest.Focused) { SaveHere(); return true; } OpenSelected(false, false); return true;
+                case Keys.Enter: OpenSelected(false, false); return true;
                 case Keys.Control | Keys.Enter: OpenSelected(true, false); return true;
                 case Keys.Shift | Keys.Enter: OpenSelected(false, true); return true;
                 case Keys.F2: Rename(); return true;
                 case Keys.Alt | Keys.P: TogglePeek(); return true;
-                case Keys.Control | Keys.Z: if (text || code.Focused || dest.Focused || date.Focused) break; Undo(); return true;
+                case Keys.Control | Keys.Z: if (text || code.Focused || date.Focused) break; Undo(); return true;
                 case Keys.F3: if (deep.Running) StopDeep(); else StartDeep(); return true;
                 case Keys.F5: if (cwd.Length > 0) Read(); index.Refresh(false); Dirty(Part.List, Part.Bar); return true;
                 case Keys.Down: Select(Math.Min(rows.Count - 1, sel + 1)); return true;
